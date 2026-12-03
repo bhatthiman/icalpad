@@ -2,7 +2,7 @@
 
 **A free and open-source symbolic calculator that runs in your browser.** Type equations anywhere on the page, use real units, get exact symbolic answers, plot and animate functions, and mark up pictures. No install, no account, no license fee.
 
-### [▶ Open iCalPad](https://hse95.github.io/icalpad/)
+### [▶ Open iCalPad](https://bhatthiman.github.io/icalpad/)
 
 The whole app is **one HTML file of about 350 KB** (about 110 KB over the network). It opens in a second, works on a phone, and keeps your worksheet in your own browser.
 
@@ -17,7 +17,7 @@ I was tired of paying for software, especially symbolic calculators. Tools such 
 
 - **Free-form page.** Click anywhere and type. Drag equations, notes, plots and pictures wherever you want them, like a calculation pad.
 - **Real units.** `90 km/hr`, `200 GPa`, `5 kip*ft`. Units convert on their own, and adding a length to a force is caught as an error.
-- **Exact symbolic answers.** End a line with `->` to simplify, expand, factor, differentiate, integrate, solve, take limits and series.
+- **Exact symbolic answers.** End a line with `->` to simplify, expand, factor, differentiate, integrate, solve, take limits and series. Numeric result lines also show the substituted formula with units, making engineering calculations easier to audit.
 - **LaTeX in and out.** Paste LaTeX and it becomes live math. Copy any line, or the whole page, as LaTeX for a paper or report.
 - **Plots you can animate.** Sweep a value over time or trace a curve as it is drawn.
 - **Pictures with markup.** Drop or paste a photo of a problem, then draw arrows, scribbles and labels on it, and erase marks you don't want. Apple Pencil and other styluses draw directly on a selected picture.
