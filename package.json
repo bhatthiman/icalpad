@@ -5,7 +5,7 @@
   "private": true,
   "license": "MIT",
   "author": "Sam Smith <samsmith@ksu.edu>",
-  "homepage": "https://hse95.github.io/icalpad/",
+  "homepage": "https://bhatthiman.github.io/icalpad/",
   "repository": { "type": "git", "url": "https://github.com/hse95/icalpad.git" },
   "scripts": {
     "build": "node build.js",
