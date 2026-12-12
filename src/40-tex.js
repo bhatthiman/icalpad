@@ -8,11 +8,20 @@ const TSYM = {
   Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω', pi: 'π',
   infty: '∞', partial: '∂', nabla: '∇', circ: '∘', degree: '°', ldots: '…', dots: '…', cdots: '⋯', forall: '∀', exists: '∃', angle: '∠', prime: '′', ell: 'ℓ', hbar: 'ℏ',
   lbrace: '{', rbrace: '}', langle: '⟨', rangle: '⟩', lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉', vert: '|',
+  uparrow: '↑', downarrow: '↓', Uparrow: '⇑', Downarrow: '⇓', updownarrow: '↕', circlearrowleft: '↺', circlearrowright: '↻', curvearrowleft: '↶', curvearrowright: '↷', acwopencirclearrow: '↺', cwopencirclearrow: '↻',
+  checkmark: '✓', star: '⋆', bullet: '•', square: '□', triangle: '△', textdegree: '°', aleph: 'ℵ', emptyset: '∅', varnothing: '∅', top: '⊤', bot: '⊥', S: '§', P: '¶', dag: '†', ddag: '‡',
 };
 const TBIN = { cdot: '·', times: '×', pm: '±', mp: '∓', div: '÷', ast: '∗', cup: '∪', cap: '∩' };
-const TREL = { le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', equiv: '≡', sim: '∼', to: '→', rightarrow: '→', Rightarrow: '⇒', leftarrow: '←', Leftrightarrow: '⇔', implies: '⇒', in: '∈', propto: '∝', perp: '⊥', parallel: '∥', ll: '≪', gg: '≫', coloneqq: ':=' };
-const TFN = new Set('sin cos tan sec csc cot arcsin arccos arctan sinh cosh tanh ln log exp det min max gcd'.split(' '));
-const TTEXT = new Set('text mathrm operatorname mathit mathbf textit textbf mathsf textrm'.split(' '));
+const TREL = { le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', equiv: '≡', sim: '∼', to: '→', rightarrow: '→', Rightarrow: '⇒', leftarrow: '←', Leftrightarrow: '⇔', implies: '⇒', in: '∈', propto: '∝', perp: '⊥', parallel: '∥', ll: '≪', gg: '≫', coloneqq: ':=',
+  therefore: '∴', because: '∵', leftrightarrow: '↔', Leftarrow: '⇐', longrightarrow: '⟶', longleftarrow: '⟵', longleftrightarrow: '⟷', Longleftrightarrow: '⟺', Longrightarrow: '⟹', Longleftarrow: '⟸', iff: '⟺', impliedby: '⟸', mapsto: '↦', gets: '←', notin: '∉', ni: '∋',
+  subset: '⊂', supset: '⊃', subseteq: '⊆', supseteq: '⊇', cong: '≅', simeq: '≃', doteq: '≐', lesssim: '≲', gtrsim: '≳', leqslant: '⩽', geqslant: '⩾', nless: '≮', ngtr: '≯', mid: '∣', models: '⊨', vdash: '⊢' };
+const XARROW = { xrightarrow: '⟶', xleftarrow: '⟵', xleftrightarrow: '⟷', xRightarrow: '⟹', xLeftarrow: '⟸', xLeftrightarrow: '⟺', xmapsto: '⟼' };
+const TFN = new Set('sin cos tan sec csc cot arcsin arccos arctan sinh cosh tanh coth sech csch ln lg log exp det min max gcd sup inf arg deg dim ker Pr'.split(' '));
+const TTEXT = new Set('text mathrm operatorname mathit mathbf textit textbf mathsf textrm textsf texttt mathtt mathbb mathcal mathscr mathfrak textnormal intertext'.split(' '));
+/* Display environments: align-type ones line up on &, gather-type ones centre each line. */
+const TALIGN = new Set('align align* aligned alignat alignat* alignedat eqnarray eqnarray* flalign flalign* split'.split(' '));
+const TGATHER = new Set('gather gather* gathered multline multline* equation equation* displaymath math'.split(' '));
+const TSKIP = new Set('label tag nonumber notag hfill displaystyle textstyle scriptstyle scriptscriptstyle limits nolimits big Big bigg Bigg bigl bigr Bigl Bigr biggl biggr Biggl Biggr middle allowbreak centering noindent'.split(' '));
 const DELIM = {
   '(': 'M8 2 Q0 50 8 98', ')': 'M2 2 Q10 50 2 98', '[': 'M8 2 H3 V98 H8', ']': 'M2 2 H7 V98 H2', '|': 'M5 0 V100',
   '{': 'M8 2 Q4.5 2 4.5 10 V42 Q4.5 50 1.5 50 Q4.5 50 4.5 58 V90 Q4.5 98 8 98', '}': 'M2 2 Q5.5 2 5.5 10 V42 Q5.5 50 8.5 50 Q5.5 50 5.5 58 V90 Q5.5 98 2 98',
@@ -31,7 +40,8 @@ function texLex(src) {
       if (m) {
         const cmd = m[1]; i += m[0].length;
         if (TTEXT.has(cmd)) out.push({ k: 'text', cmd, v: braceGroup() });
-        else if (cmd === 'begin' || cmd === 'end') out.push({ k: cmd, v: braceGroup() });
+        else if (cmd === 'begin' || cmd === 'end') { const v = braceGroup(); out.push({ k: cmd, v }); if (cmd === 'begin' && /^(array|alignat\*?|alignedat|tabular)$/.test(v)) braceGroup(); }
+        else if (cmd === 'label' || cmd === 'tag' || cmd === 'phantom' || cmd === 'hphantom' || cmd === 'vphantom' || cmd === 'hspace' || cmd === 'vspace') { braceGroup(); if (cmd === 'hspace') out.push({ k: 'space', w: 2 }); }
         else if (cmd === 'quad') out.push({ k: 'space', w: 3 }); else if (cmd === 'qquad') out.push({ k: 'space', w: 4 });
         else out.push({ k: 'cmd', v: cmd });
       } else {
@@ -105,6 +115,11 @@ function texToHtml(src) {
     }
     if (rows.length > 1 && rows[rows.length - 1].length === 1 && !rows[rows.length - 1][0]) rows.pop();
     const cols = Math.max(...rows.map(r => r.length)), cases = env === 'cases';
+    if (TALIGN.has(env) || TGATHER.has(env)) {           // display equations: align on &, or centre each line
+      const al = TALIGN.has(env) && cols > 1;
+      const cells = rows.map(r => { const o = r.slice(); while (o.length < cols) o.push(''); return o.map((c, i) => `<span class="${al ? (i % 2 ? 'l' : 'r') : 'c'}">${c}</span>`).join(''); }).join('');
+      return { h: `<span class="eqa" style="grid-template-columns:repeat(${al ? cols : 1},auto)">${al ? cells : rows.map(r => `<span class="c">${r.join('')}</span>`).join('')}</span>`, tall: true };
+    }
     const cells = rows.map(r => { const o = r.slice(); while (o.length < cols) o.push(''); return o.map(c => `<span>${c}</span>`).join(''); }).join('');
     const grid = `<span class="mt${cases ? ' cs' : ''}" style="grid-template-columns:repeat(${cols},auto)">${cells}</span>`;
     const d = { bmatrix: ['[', ']'], pmatrix: ['(', ')'], vmatrix: ['|', '|'], Bmatrix: ['{', '}'], cases: ['{', '.'] }[env] || ['.', '.'];
@@ -142,9 +157,14 @@ function texToHtml(src) {
         }
         if (c === 'left') { const o = delimTok(), r = row(x => x.k === 'cmd' && x.v === 'right'); p++; const cl = delimTok(); return fence(o, r, cl); }
         if (c === 'right') { p++; return E0; }
-        if (c === 'int') return { big: 'int', tall: true }; if (c === 'sum') return { big: 'sum', sym: 'Σ', tall: true }; if (c === 'prod') return { big: 'prod', sym: 'Π', tall: true };
+        if (c === 'int') return { big: 'int', tall: true }; if (c === 'sum') return { big: 'sum', sym: '∑', tall: true }; if (c === 'prod') return { big: 'prod', sym: '∏', tall: true };
         if (c === 'lim') return { big: 'lim', sym: '<span class="lm">lim</span>', tall: false };
-        if (c === 'xrightarrow') { const A = arg(); return { h: `<span class="xa"><span class="xl">${A.h}</span><span class="xr"></span></span>`, tall: false, cls: 'rel' }; }
+        if (XARROW[c]) {                                   // an arrow with a label over it, such as \xrightarrow{+}
+          if (toks[p] && toks[p].k === 'ch' && toks[p].v === '[') { p++; row(x => x.k === 'ch' && x.v === ']'); p++; }   // the optional lower label is not shown
+          const A = arg(); return { h: `<span class="xa"><span class="xl">${A.h}</span><span class="xg">${XARROW[c]}</span></span>`, tall: false, cls: 'rel' };
+        }
+        if (c === 'overset' || c === 'stackrel' || c === 'underset') { const A = arg(), B = arg(); return { h: `<span class="bo"><span class="bl">${c === 'underset' ? '' : A.h}</span><span>${B.h}</span><span class="bl">${c === 'underset' ? A.h : ''}</span></span>`, tall: true, cls: 'rel' }; }
+        if (TSKIP.has(c)) return E0;
         if (c === 'mathrel') { const A = arg(); return { h: `<span class="rel">${A.h}</span>`, tall: A.tall, cls: 'rel' }; }
         if (c === 'overline' || c === 'bar') { const A = arg(); return { h: `<span class="ol">${A.h}</span>`, tall: A.tall }; }
         if (c === 'underline') { const A = arg(); return { h: `<span class="ul">${A.h}</span>`, tall: A.tall }; }
@@ -155,7 +175,6 @@ function texToHtml(src) {
         if (TREL[c]) return { h: `<span class="rel">${TREL[c]}</span>`, tall: false, cls: 'rel' };
         if (TFN.has(c)) return { h: `<span class="fnm">${c}</span>`, tall: false, cls: 'op' };
         if (TSYM[c]) { const s = TSYM[c]; return { h: /[α-ωϑ]/.test(s) ? `<i>${s}</i>` : s, tall: false }; }
-        if (c === 'displaystyle' || c === 'limits' || c === 'nolimits' || c === 'big' || c === 'Big') return E0;
         return { h: `<span class="tx">\\${escH(c)}</span>`, tall: false };
       }
     }
@@ -174,10 +193,32 @@ function mdInline(s) {
     return escH(pt).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
   }).join('');
 }
+/* Display math in notes: $$ … $$, \[ … \], or a \begin{align*} … \end{align*} block, over one or more lines. */
+const DISPLAY_ENV = /^\\begin\{(align|aligned|alignat|equation|gather|gathered|multline|eqnarray|flalign|split|displaymath|cases|array|matrix|bmatrix|pmatrix)\*?\}/;
+function displayBlock(lines, i) {
+  const t = lines[i].trim(); let end = null, body;
+  if (t.startsWith('$$')) end = s => s.endsWith('$$');
+  else if (t.startsWith('\\[')) end = s => s.endsWith('\\]');
+  else { const m = DISPLAY_ENV.exec(t); if (m) { const close = `\\end{${t.slice(7, t.indexOf('}'))}}`; end = s => s.includes(close); } }
+  if (!end) return null;
+  let j = i; const rest = DISPLAY_ENV.test(t) ? t : t.slice(2);       // what follows the opening $$ or \[
+  if (!(rest.length >= 2 && end(rest))) {                               // not closed on the same line
+    while (j + 1 < lines.length && !end(lines[j + 1].trim())) j++;
+    if (j + 1 >= lines.length) return null;                 // never closed: leave it as text
+    j++;
+  }
+  body = lines.slice(i, j + 1).join('\n').trim();
+  if (body.startsWith('$$')) body = body.slice(2, body.endsWith('$$') ? -2 : undefined);
+  else if (body.startsWith('\\[')) body = body.slice(2, body.endsWith('\\]') ? -2 : undefined);
+  return { html: `<div class="dm">${texToHtml(body.trim())}</div>`, next: j + 1 };
+}
 function mdToHtml(src) {
   const out = []; let list = false, para = [];
   const flush = () => { if (para.length) { out.push(`<p>${para.map(mdInline).join('<br>')}</p>`); para = []; } if (list) { out.push('</ul>'); list = false; } };
-  for (const ln of String(src).split('\n')) {
+  const lines = String(src).split('\n');
+  for (let k = 0; k < lines.length; k++) {
+    const ln = lines[k], dm = displayBlock(lines, k);
+    if (dm) { flush(); out.push(dm.html); k = dm.next - 1; continue; }
     const h = /^(#{1,3})\s+(.*)$/.exec(ln), li = /^\s*[-*]\s+(.*)$/.exec(ln);
     if (h) { flush(); out.push(`<h${h[1].length}>${mdInline(h[2])}</h${h[1].length}>`); }
     else if (li) { if (para.length) flush(); if (!list) { out.push('<ul>'); list = true; } out.push(`<li>${mdInline(li[1])}</li>`); }

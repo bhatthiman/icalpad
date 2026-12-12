@@ -17,7 +17,7 @@ I was tired of paying for software, especially symbolic calculators. Tools such 
 
 - **Free-form page.** Click anywhere and type. Drag equations, notes, plots and pictures wherever you want them, like a calculation pad.
 - **Real units.** `90 km/hr`, `200 GPa`, `5 kip*ft`. Units convert on their own, and adding a length to a force is caught as an error.
-- **Exact symbolic answers.** End a line with `->` to simplify, expand, factor, differentiate, integrate, solve, take limits and series. Numeric result lines also show the substituted formula with units, making engineering calculations easier to audit.
+- **Exact symbolic answers.** End a line with `->` to simplify, expand, factor, differentiate, integrate, solve, take limits and series.
 - **LaTeX in and out.** Paste LaTeX and it becomes live math. Copy any line, or the whole page, as LaTeX for a paper or report.
 - **Plots you can animate.** Sweep a value over time or trace a curve as it is drawn.
 - **Pictures with markup.** Drop or paste a photo of a problem, then draw arrows, scribbles and labels on it, and erase marks you don't want. Apple Pencil and other styluses draw directly on a selected picture.
@@ -137,6 +137,10 @@ It has been tested in Chrome on desktop and on a phone-sized screen. If somethin
 iCalPad was created by **Sam Smith** (Kansas State University) and **Claude** (Claude Fable 5.2, by Anthropic). I built it to use it myself, and anyone else is free to use it as well.
 
 Feedback is very welcome, especially from engineers. Please send suggestions and bug reports as [GitHub issues](https://github.com/hse95/icalpad/issues) or by email to **samsmith@ksu.edu**.
+
+## Fonts
+
+Math symbols and arrows come from [STIX Two Math](https://github.com/stipub/stixfonts), built into the page as a small subset, under the SIL Open Font License ([licenses/STIX-Two-OFL.txt](licenses/STIX-Two-OFL.txt)).
 
 ## License
 

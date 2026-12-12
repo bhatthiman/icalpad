@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.1.3 (2026-12-08)
+
+### Changed
+- **Real math symbols.** Arrows and math symbols now come from STIX Two Math, a professional math font, built into the page (about 9 KB) so every device shows the same symbols, even offline. Every arrow is a single proper character: →, ←, ↔, ⟶, ⇒, ⟺, ↑, ↓, ↺ and the rest. Labelled arrows such as `\xrightarrow{+}` put the label over a long arrow ⟶. `\sum` and `\prod` use the real summation and product signs (∑, ∏). This replaces the drawn arrows from 1.1.2.
+- The font is used under the SIL Open Font License; see `licenses/STIX-Two-OFL.txt`.
+
+## 1.1.2 (2026-12-08)
+
+### Fixed
+- **Arrows look right everywhere.** Arrows were taken from fonts (the page's math font has none, so each device used a different fallback), and `\xrightarrow` was pieced together from a line and a rotated corner. All arrows are now drawn the same way on every device, with the same stroke as fraction bars: `\to`, `\rightarrow`, `\leftarrow`, `\leftrightarrow`, the long and double forms, `\uparrow`, `\downarrow`, and labelled arrows such as `\xrightarrow{+}`. This also improves the arrow in every `->` result.
+
+## 1.1.1 (2026-12-08)
+
+### Fixed
+- **The page could stop responding when it opened.** If the browser's storage was slow or stuck (seen in some browsers, often fixed by clearing the cache), iCalPad waited for it forever, so nothing on the page could be clicked. It now waits at most a few seconds, then opens anyway. Clicks made before the page is ready are ignored instead of failing.
+- **Saved work could be replaced by the start page** when storage answered late. iCalPad now never saves over a stored worksheet it could not read. If storage answers later, the saved worksheet is shown (or kept under **File, Open the worksheet from before** if you already started working).
+- If a saved worksheet cannot be shown, iCalPad opens the start page and keeps the old one under **File, Download the last worksheet**.
+- Adding `?reset` to the address opens a fresh page; the saved worksheet stays available under **File**.
+
+### Added
+- **LaTeX written to be read** is now shown typeset. Pasting an `align*` block (or `$$ … $$` over several lines) makes one note with the equations aligned on `&`. Notes accept `$$ … $$`, `\[ … \]` and `\begin{align*} … \end{align*}`, plus `\text`, `\#`, `^\circ`, `\therefore`, `\because`, arrows such as `\uparrow` and `\xrightarrow{+}`, and more symbols.
+- A math line that holds such LaTeX explains that it is not a calculation and offers **Show it typeset in a note**.
+- Tests for start-up with slow or stuck storage and for LaTeX pasting.
+
 ## 1.1.0 (2026-11-22)
 
 ### Added

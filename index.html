@@ -9,6 +9,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
 <style>
+/* Math symbols and arrows, from STIX Two Math (SIL Open Font License, see licenses/STIX-Two-OFL.txt). Built into the page so every device shows the same symbols. */
+@font-face { font-family: "iCalPad Symbols"; font-style: normal; font-weight: 400; font-display: block; src: url(data:font/woff2;base64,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) format("woff2"); unicode-range: U+2020,U+2021,U+2026,U+2032,U+210F,U+2113,U+2135,U+2190,U+2191,U+2192,U+2193,U+2194,U+2195,U+2197,U+2198,U+21A4,U+21A6,U+21B6,U+21B7,U+21BA,U+21BB,U+21C4,U+21C6,U+21CC,U+21D0,U+21D1,U+21D2,U+21D3,U+21D4,U+21D5,U+2200,U+2202,U+2203,U+2205,U+2207,U+2208,U+2209,U+220B,U+220F,U+2211,U+2212,U+2213,U+2217,U+2218,U+221A,U+221D,U+221E,U+2220,U+2223,U+2225,U+2229,U+222A,U+222B,U+2234,U+2235,U+223C,U+2243,U+2245,U+2248,U+2250,U+2254,U+2260,U+2261,U+2264,U+2265,U+226A,U+226B,U+2272,U+2273,U+2282,U+2283,U+2286,U+2287,U+22A2,U+22A4,U+22A5,U+22A8,U+22C6,U+22EF,U+2308,U+2309,U+230A,U+230B,U+25A1,U+25B3,U+2713,U+27E8,U+27E9,U+27F5,U+27F6,U+27F7,U+27F8,U+27F9,U+27FA,U+27FC,U+2A7D,U+2A7E; }
 /* iCalPad. Layout idea: an engineer's calculation pad on a desk. Chrome stays quiet;
    the sheet carries the character (title block, margin rule, answers in blue pen, OK/NG stamps). */
 :root {
@@ -17,7 +19,7 @@
   --c1: #2a78d6; --c2: #eb6834; --c3: #1baf7a; --c4: #eda100; --c5: #e87ba4; --c6: #008300;
   --ui: "Barlow", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
   --cond: "Barlow Semi Condensed", "Barlow", "Arial Narrow", system-ui, sans-serif;
-  --math: "STIX Two Text", "STIX Two Math", "Cambria Math", Cambria, "Times New Roman", serif;
+  --math: "iCalPad Symbols", "STIX Two Text", "STIX Two Math", "Cambria Math", Cambria, "Times New Roman", serif;
   --shadow: 0 1px 2px rgba(23, 38, 43, .08), 0 8px 24px rgba(23, 38, 43, .10);
   --note-bg: rgba(154, 95, 6, .07);
   color-scheme: light;
@@ -279,6 +281,7 @@ a { color: var(--pen); }
 .mx .s0 { margin-left: -.08em; } .mx .s1 { display: inline-block; width: .17em; } .mx .s2 { display: inline-block; width: .3em; } .mx .s3 { display: inline-block; width: 1em; } .mx .s4 { display: inline-block; width: 2em; }
 .mx .tx { font-style: normal; } .mx .ti { font-style: italic; } .mx .tb { font-weight: 600; }
 .mx .fnm { font-style: normal; margin-right: .1em; }
+.mx i + .fnm, .mx sub + .fnm, .mx sup + .fnm, .mx .tx + .fnm { margin-left: .17em; }
 .mx sup, .mx sub { font-size: .7em; line-height: 0; }
 .mx sup { vertical-align: .55em; } .mx sub { vertical-align: -.28em; }
 .mx .pr { margin-left: .02em; }
@@ -304,17 +307,22 @@ a { color: var(--pen); }
 .mx .te { font-size: .7em; margin-left: .05em; }
 .mx .mt { display: inline-grid; vertical-align: middle; gap: .32em .95em; justify-items: center; align-items: baseline; padding: .22em .2em; }
 .mx .mt.cs { justify-items: start; }
+.mx .eqa { display: inline-grid; vertical-align: middle; row-gap: .45em; padding: .2em 0; align-items: baseline; }
+.mx .eqa > .r { justify-self: end; } .mx .eqa > .l { justify-self: start; } .mx .eqa > .c { justify-self: center; }
+.mx .eqa > .l + .r { padding-left: 1.6em; }
+.dm { margin: 6px 0 10px; overflow-x: auto; overflow-y: hidden; text-align: center; }
+.dm > .mx { text-align: left; }
 .mx .bo { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; margin: 0 .2em; }
-.mx .bs { font-size: 1.5em; line-height: 1.05; } .mx .bl { font-size: .68em; line-height: 1.2; min-height: 0; }
+.mx .bs { font-size: 1.22em; line-height: 1; position: relative; top: -.04em; } .mx .bl { font-size: .68em; line-height: 1.2; min-height: 0; }
 .mx .lm { font-size: .667em; font-style: normal; }
 .mx .bi { display: inline-flex; align-items: stretch; vertical-align: middle; margin: 0 .12em 0 .05em; }
 .mx .is { font-size: 1.85em; line-height: 1.15; }
 .mx .il { display: flex; flex-direction: column; justify-content: space-between; font-size: .68em; line-height: 1.15; padding: .1em 0 .25em .05em; margin-left: -.15em; }
 .mx .il span:first-child { margin-left: .45em; }
-.mx .xa { display: inline-flex; flex-direction: column; align-items: stretch; vertical-align: .28em; margin: 0 .4em; min-width: 1.5em; }
-.mx .xl { font-size: .62em; text-align: center; padding: 0 .9em .1em .5em; font-family: var(--ui); line-height: 1.1; }
-.mx .xr { height: 1.1px; background: currentColor; position: relative; }
-.mx .xr::after { content: ""; position: absolute; right: 0; top: -3.2px; width: 6px; height: 6px; border-top: 1.1px solid currentColor; border-right: 1.1px solid currentColor; transform: rotate(45deg); transform-origin: 100% 0; }
+.mx .xa { display: inline-block; text-align: center; margin: 0 .25em; line-height: 1; }
+.mx .xl { display: block; height: 0; position: relative; top: -1.15em; font-size: .62em; white-space: nowrap; padding: 0 .3em; }
+.mx .xl .tx { font-family: var(--ui); }
+.mx .xg { display: block; line-height: 1.25; }
 .mx .ol { border-top: 1.1px solid currentColor; } .mx .ul { border-bottom: 1.1px solid currentColor; } .mx .bx { border: 1.1px solid currentColor; padding: .1em .3em; }
 
 /* ---------- small screens ---------- */
@@ -2879,11 +2887,20 @@ const TSYM = {
   Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω', pi: 'π',
   infty: '∞', partial: '∂', nabla: '∇', circ: '∘', degree: '°', ldots: '…', dots: '…', cdots: '⋯', forall: '∀', exists: '∃', angle: '∠', prime: '′', ell: 'ℓ', hbar: 'ℏ',
   lbrace: '{', rbrace: '}', langle: '⟨', rangle: '⟩', lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉', vert: '|',
+  uparrow: '↑', downarrow: '↓', Uparrow: '⇑', Downarrow: '⇓', updownarrow: '↕', circlearrowleft: '↺', circlearrowright: '↻', curvearrowleft: '↶', curvearrowright: '↷', acwopencirclearrow: '↺', cwopencirclearrow: '↻',
+  checkmark: '✓', star: '⋆', bullet: '•', square: '□', triangle: '△', textdegree: '°', aleph: 'ℵ', emptyset: '∅', varnothing: '∅', top: '⊤', bot: '⊥', S: '§', P: '¶', dag: '†', ddag: '‡',
 };
 const TBIN = { cdot: '·', times: '×', pm: '±', mp: '∓', div: '÷', ast: '∗', cup: '∪', cap: '∩' };
-const TREL = { le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', equiv: '≡', sim: '∼', to: '→', rightarrow: '→', Rightarrow: '⇒', leftarrow: '←', Leftrightarrow: '⇔', implies: '⇒', in: '∈', propto: '∝', perp: '⊥', parallel: '∥', ll: '≪', gg: '≫', coloneqq: ':=' };
-const TFN = new Set('sin cos tan sec csc cot arcsin arccos arctan sinh cosh tanh ln log exp det min max gcd'.split(' '));
-const TTEXT = new Set('text mathrm operatorname mathit mathbf textit textbf mathsf textrm'.split(' '));
+const TREL = { le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', equiv: '≡', sim: '∼', to: '→', rightarrow: '→', Rightarrow: '⇒', leftarrow: '←', Leftrightarrow: '⇔', implies: '⇒', in: '∈', propto: '∝', perp: '⊥', parallel: '∥', ll: '≪', gg: '≫', coloneqq: ':=',
+  therefore: '∴', because: '∵', leftrightarrow: '↔', Leftarrow: '⇐', longrightarrow: '⟶', longleftarrow: '⟵', longleftrightarrow: '⟷', Longleftrightarrow: '⟺', Longrightarrow: '⟹', Longleftarrow: '⟸', iff: '⟺', impliedby: '⟸', mapsto: '↦', gets: '←', notin: '∉', ni: '∋',
+  subset: '⊂', supset: '⊃', subseteq: '⊆', supseteq: '⊇', cong: '≅', simeq: '≃', doteq: '≐', lesssim: '≲', gtrsim: '≳', leqslant: '⩽', geqslant: '⩾', nless: '≮', ngtr: '≯', mid: '∣', models: '⊨', vdash: '⊢' };
+const XARROW = { xrightarrow: '⟶', xleftarrow: '⟵', xleftrightarrow: '⟷', xRightarrow: '⟹', xLeftarrow: '⟸', xLeftrightarrow: '⟺', xmapsto: '⟼' };
+const TFN = new Set('sin cos tan sec csc cot arcsin arccos arctan sinh cosh tanh coth sech csch ln lg log exp det min max gcd sup inf arg deg dim ker Pr'.split(' '));
+const TTEXT = new Set('text mathrm operatorname mathit mathbf textit textbf mathsf textrm textsf texttt mathtt mathbb mathcal mathscr mathfrak textnormal intertext'.split(' '));
+/* Display environments: align-type ones line up on &, gather-type ones centre each line. */
+const TALIGN = new Set('align align* aligned alignat alignat* alignedat eqnarray eqnarray* flalign flalign* split'.split(' '));
+const TGATHER = new Set('gather gather* gathered multline multline* equation equation* displaymath math'.split(' '));
+const TSKIP = new Set('label tag nonumber notag hfill displaystyle textstyle scriptstyle scriptscriptstyle limits nolimits big Big bigg Bigg bigl bigr Bigl Bigr biggl biggr Biggl Biggr middle allowbreak centering noindent'.split(' '));
 const DELIM = {
   '(': 'M8 2 Q0 50 8 98', ')': 'M2 2 Q10 50 2 98', '[': 'M8 2 H3 V98 H8', ']': 'M2 2 H7 V98 H2', '|': 'M5 0 V100',
   '{': 'M8 2 Q4.5 2 4.5 10 V42 Q4.5 50 1.5 50 Q4.5 50 4.5 58 V90 Q4.5 98 8 98', '}': 'M2 2 Q5.5 2 5.5 10 V42 Q5.5 50 8.5 50 Q5.5 50 5.5 58 V90 Q5.5 98 2 98',
@@ -2902,7 +2919,8 @@ function texLex(src) {
       if (m) {
         const cmd = m[1]; i += m[0].length;
         if (TTEXT.has(cmd)) out.push({ k: 'text', cmd, v: braceGroup() });
-        else if (cmd === 'begin' || cmd === 'end') out.push({ k: cmd, v: braceGroup() });
+        else if (cmd === 'begin' || cmd === 'end') { const v = braceGroup(); out.push({ k: cmd, v }); if (cmd === 'begin' && /^(array|alignat\*?|alignedat|tabular)$/.test(v)) braceGroup(); }
+        else if (cmd === 'label' || cmd === 'tag' || cmd === 'phantom' || cmd === 'hphantom' || cmd === 'vphantom' || cmd === 'hspace' || cmd === 'vspace') { braceGroup(); if (cmd === 'hspace') out.push({ k: 'space', w: 2 }); }
         else if (cmd === 'quad') out.push({ k: 'space', w: 3 }); else if (cmd === 'qquad') out.push({ k: 'space', w: 4 });
         else out.push({ k: 'cmd', v: cmd });
       } else {
@@ -2976,6 +2994,11 @@ function texToHtml(src) {
     }
     if (rows.length > 1 && rows[rows.length - 1].length === 1 && !rows[rows.length - 1][0]) rows.pop();
     const cols = Math.max(...rows.map(r => r.length)), cases = env === 'cases';
+    if (TALIGN.has(env) || TGATHER.has(env)) {           // display equations: align on &, or centre each line
+      const al = TALIGN.has(env) && cols > 1;
+      const cells = rows.map(r => { const o = r.slice(); while (o.length < cols) o.push(''); return o.map((c, i) => `<span class="${al ? (i % 2 ? 'l' : 'r') : 'c'}">${c}</span>`).join(''); }).join('');
+      return { h: `<span class="eqa" style="grid-template-columns:repeat(${al ? cols : 1},auto)">${al ? cells : rows.map(r => `<span class="c">${r.join('')}</span>`).join('')}</span>`, tall: true };
+    }
     const cells = rows.map(r => { const o = r.slice(); while (o.length < cols) o.push(''); return o.map(c => `<span>${c}</span>`).join(''); }).join('');
     const grid = `<span class="mt${cases ? ' cs' : ''}" style="grid-template-columns:repeat(${cols},auto)">${cells}</span>`;
     const d = { bmatrix: ['[', ']'], pmatrix: ['(', ')'], vmatrix: ['|', '|'], Bmatrix: ['{', '}'], cases: ['{', '.'] }[env] || ['.', '.'];
@@ -3013,9 +3036,14 @@ function texToHtml(src) {
         }
         if (c === 'left') { const o = delimTok(), r = row(x => x.k === 'cmd' && x.v === 'right'); p++; const cl = delimTok(); return fence(o, r, cl); }
         if (c === 'right') { p++; return E0; }
-        if (c === 'int') return { big: 'int', tall: true }; if (c === 'sum') return { big: 'sum', sym: 'Σ', tall: true }; if (c === 'prod') return { big: 'prod', sym: 'Π', tall: true };
+        if (c === 'int') return { big: 'int', tall: true }; if (c === 'sum') return { big: 'sum', sym: '∑', tall: true }; if (c === 'prod') return { big: 'prod', sym: '∏', tall: true };
         if (c === 'lim') return { big: 'lim', sym: '<span class="lm">lim</span>', tall: false };
-        if (c === 'xrightarrow') { const A = arg(); return { h: `<span class="xa"><span class="xl">${A.h}</span><span class="xr"></span></span>`, tall: false, cls: 'rel' }; }
+        if (XARROW[c]) {                                   // an arrow with a label over it, such as \xrightarrow{+}
+          if (toks[p] && toks[p].k === 'ch' && toks[p].v === '[') { p++; row(x => x.k === 'ch' && x.v === ']'); p++; }   // the optional lower label is not shown
+          const A = arg(); return { h: `<span class="xa"><span class="xl">${A.h}</span><span class="xg">${XARROW[c]}</span></span>`, tall: false, cls: 'rel' };
+        }
+        if (c === 'overset' || c === 'stackrel' || c === 'underset') { const A = arg(), B = arg(); return { h: `<span class="bo"><span class="bl">${c === 'underset' ? '' : A.h}</span><span>${B.h}</span><span class="bl">${c === 'underset' ? A.h : ''}</span></span>`, tall: true, cls: 'rel' }; }
+        if (TSKIP.has(c)) return E0;
         if (c === 'mathrel') { const A = arg(); return { h: `<span class="rel">${A.h}</span>`, tall: A.tall, cls: 'rel' }; }
         if (c === 'overline' || c === 'bar') { const A = arg(); return { h: `<span class="ol">${A.h}</span>`, tall: A.tall }; }
         if (c === 'underline') { const A = arg(); return { h: `<span class="ul">${A.h}</span>`, tall: A.tall }; }
@@ -3026,7 +3054,6 @@ function texToHtml(src) {
         if (TREL[c]) return { h: `<span class="rel">${TREL[c]}</span>`, tall: false, cls: 'rel' };
         if (TFN.has(c)) return { h: `<span class="fnm">${c}</span>`, tall: false, cls: 'op' };
         if (TSYM[c]) { const s = TSYM[c]; return { h: /[α-ωϑ]/.test(s) ? `<i>${s}</i>` : s, tall: false }; }
-        if (c === 'displaystyle' || c === 'limits' || c === 'nolimits' || c === 'big' || c === 'Big') return E0;
         return { h: `<span class="tx">\\${escH(c)}</span>`, tall: false };
       }
     }
@@ -3045,10 +3072,32 @@ function mdInline(s) {
     return escH(pt).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>');
   }).join('');
 }
+/* Display math in notes: $$ … $$, \[ … \], or a \begin{align*} … \end{align*} block, over one or more lines. */
+const DISPLAY_ENV = /^\\begin\{(align|aligned|alignat|equation|gather|gathered|multline|eqnarray|flalign|split|displaymath|cases|array|matrix|bmatrix|pmatrix)\*?\}/;
+function displayBlock(lines, i) {
+  const t = lines[i].trim(); let end = null, body;
+  if (t.startsWith('$$')) end = s => s.endsWith('$$');
+  else if (t.startsWith('\\[')) end = s => s.endsWith('\\]');
+  else { const m = DISPLAY_ENV.exec(t); if (m) { const close = `\\end{${t.slice(7, t.indexOf('}'))}}`; end = s => s.includes(close); } }
+  if (!end) return null;
+  let j = i; const rest = DISPLAY_ENV.test(t) ? t : t.slice(2);       // what follows the opening $$ or \[
+  if (!(rest.length >= 2 && end(rest))) {                               // not closed on the same line
+    while (j + 1 < lines.length && !end(lines[j + 1].trim())) j++;
+    if (j + 1 >= lines.length) return null;                 // never closed: leave it as text
+    j++;
+  }
+  body = lines.slice(i, j + 1).join('\n').trim();
+  if (body.startsWith('$$')) body = body.slice(2, body.endsWith('$$') ? -2 : undefined);
+  else if (body.startsWith('\\[')) body = body.slice(2, body.endsWith('\\]') ? -2 : undefined);
+  return { html: `<div class="dm">${texToHtml(body.trim())}</div>`, next: j + 1 };
+}
 function mdToHtml(src) {
   const out = []; let list = false, para = [];
   const flush = () => { if (para.length) { out.push(`<p>${para.map(mdInline).join('<br>')}</p>`); para = []; } if (list) { out.push('</ul>'); list = false; } };
-  for (const ln of String(src).split('\n')) {
+  const lines = String(src).split('\n');
+  for (let k = 0; k < lines.length; k++) {
+    const ln = lines[k], dm = displayBlock(lines, k);
+    if (dm) { flush(); out.push(dm.html); k = dm.next - 1; continue; }
     const h = /^(#{1,3})\s+(.*)$/.exec(ln), li = /^\s*[-*]\s+(.*)$/.exec(ln);
     if (h) { flush(); out.push(`<h${h[1].length}>${mdInline(h[2])}</h${h[1].length}>`); }
     else if (li) { if (para.length) flush(); if (!list) { out.push('<ul>'); list = true; } out.push(`<li>${mdInline(li[1])}</li>`); }
@@ -3331,7 +3380,7 @@ const IC = {
   erase: '<path d="M8 20h11"/><path d="M5.6 14.4 13.9 6a2 2 0 0 1 2.8 0l2.3 2.3a2 2 0 0 1 0 2.8L10.8 19.3a2 2 0 0 1-1.4.6H8.2a2 2 0 0 1-1.4-.6l-1.2-1.2a2.6 2.6 0 0 1 0-3.7z"/><path d="M9.6 10.4l5 5"/>', arrow: '<path d="M5 19 19 5M10 5h9v9"/>', label: '<path d="M5 6h14M12 6v13M9 19h6"/>',
 };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
-const APP_VERSION = "1.1.0";
+const APP_VERSION = "1.1.3";
 const LS = {
   get(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
@@ -3339,7 +3388,9 @@ const LS = {
 /* The worksheet itself (which may hold pictures) is kept in IndexedDB, with localStorage as a fallback. */
 const DB = {
   db: null,
-  open() { return new Promise(res => { try { const r = indexedDB.open('icalpad', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { DB.db = r.result; res(true); }; r.onerror = () => res(false); } catch (e) { res(false); } }); },
+  held: false,                              // true when storage did not answer at startup: then saved work is never overwritten
+  onLate: null,
+  open() { return new Promise(res => { try { const r = indexedDB.open('icalpad', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { DB.db = r.result; res(true); if (DB.onLate) DB.onLate(); }; r.onerror = () => res(false); r.onblocked = () => res(false); } catch (e) { res(false); } }); },
   get(k) { return new Promise(res => { if (!DB.db) return res(null); try { const r = DB.db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); } catch (e) { res(null); } }); },
   set(k, v) { if (!DB.db) return false; try { DB.db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); return true; } catch (e) { return false; } },
 };
@@ -3398,7 +3449,13 @@ const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tag
 // ---------- history, storage ----------
 let cmT = 0, svT = 0, warned = false;
 const snapshot = () => JSON.stringify({ ...S.doc, images: undefined });
-function persist() { if (!DB.set('doc', S.doc) && !LS.set('icalpad.doc', S.doc) && !warned) { warned = true; toast('This worksheet is too large to keep in the browser. Use File, then Save as a file.'); } }
+function persist() {
+  if (!S.doc) return;
+  if (!DB.held && DB.set('doc', S.doc)) { if (LS.get('icalpad.newer')) { try { localStorage.removeItem('icalpad.doc'); localStorage.removeItem('icalpad.newer'); } catch (e) { /* fine */ } } return; }
+  if (DB.held && !S.dirty) return;                 // nothing of the user's to keep yet; leave the stored copy alone
+  if (LS.set('icalpad.doc', S.doc)) { if (DB.held) LS.set('icalpad.newer', true); return; }
+  if (!warned) { warned = true; toast('This worksheet is too large to keep in the browser. Use File, then Save as a file.'); }
+}
 let batchDepth = 0, batchDirty = false;      // > 0 while the assistant works: its changes become one undo step
 function commit() {
   if (batchDepth > 0) { batchDirty = true; clearTimeout(cmT); return; }
@@ -3555,6 +3612,14 @@ function buildMath(rg) {
   const e = el(`<section class="rg math" data-id="${rg.id}">${hdlHtml}<div class="body"><div class="view"></div><div class="edit"><input class="src" id="in-${rg.id}" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Math line" placeholder="Type math, for example  A := pi*r^2 ="></div><div class="msg" hidden></div></div></section>`);
   const inp = e.querySelector('.src'); inp.value = rg.src || ''; let auto = -1;
   inp.addEventListener('focus', () => setActive(rg.id, false));
+  inp.addEventListener('paste', ev => {         // several lines, or LaTeX written for display, cannot go in one math line
+    const t = ev.clipboardData && ev.clipboardData.getData('text/plain');
+    if (!t || (!t.trim().includes('\n') && !displayTex(t))) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const at = { x: rg.x, y: rg.y + (inp.value.trim() ? e.offsetHeight + 6 : 0), room: true };
+    if (!inp.value.trim()) removeRegion(rg.id);
+    pasteText(t, at);
+  });
   inp.addEventListener('input', ev => {
     if (ev.inputType === 'insertText') {    // typing : gives := in one keystroke
       const p = inp.selectionStart;
@@ -3878,7 +3943,7 @@ function paintMath(rg, e) {
   else if (r) {
     h = r.tex ? Core.texToHtml(r.tex) : `<span class="raw">${esc(rg.src)}</span>`;
     if (r.pending) h += '<span class="pend">solving…</span>';
-    else if (r.err) m = esc(r.err);
+    else if (r.err) { m = esc(r.err); if (/\\(begin|text|therefore|because|quad)\b|&|\\\\|\^\\#/.test(rg.src)) { note = true; m += '. This looks like LaTeX written to be read, not a calculation. <button type="button" data-totex>Show it typeset in a note</button>'; } }
     else {
       if (r.subTex) h += `<span class="sub">${Core.texToHtml(r.subTex)}</span>`;
       if (r.check !== undefined) h += stamp(r.check);
@@ -3895,7 +3960,11 @@ function paintMath(rg, e) {
   if (e._sig !== sig) { e._sig = sig; view.innerHTML = h; msg.hidden = !m; msg.className = 'msg' + (note ? ' note' : ''); msg.innerHTML = m; }
   e.classList.toggle('bad', !!(r && r.err));
 }
-rgsEl.addEventListener('click', e => { if (e.target.closest('[data-adv]')) solverMenu($('#b-solver').offsetParent ? $('#b-solver') : $('#b-more')); });
+rgsEl.addEventListener('click', e => {
+  if (e.target.closest('[data-adv]')) solverMenu($('#b-solver').offsetParent ? $('#b-solver') : $('#b-more'));
+  const tx = e.target.closest('[data-totex]');
+  if (tx) { const rg = region(tx.closest('.rg').dataset.id); if (rg) { const at = { x: rg.x, y: rg.y, room: false }, src = rg.src; removeRegion(rg.id); const n = insertRegion(texNote(src), at); setActive(n.id, false); commit(); } }
+});
 rgsEl.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('res')) { e.preventDefault(); const rg = region(e.target.closest('.rg').dataset.id); if (rg) unitMenu(rg, e.target); } });
 function recalc() {
   clearTimeout(rcT);
@@ -4115,6 +4184,8 @@ const fileItems = () => [
   { label: 'New worksheet', act: () => replaceDoc(() => { loadDoc({ v: 2, title: '', by: S.doc.by || '', date: today(), sheet: '1', auto: false, images: {}, regions: [] }, true); if (FREE) setCursor({ x: 26, y: 14 }); }) },
   { label: 'Open a file…', act: () => $('#f-open').click() },
   { label: 'Save as a file', kbd: 'Ctrl S', act: () => saveFile(fileName() + '.json', docJson()) },
+  ...(LS.get('icalpad.broken') ? [{ label: 'Download the last worksheet', note: 'The one that could not be opened', act: () => { saveFile('iCalPad recovered worksheet.json', JSON.stringify(LS.get('icalpad.broken'))); try { localStorage.removeItem('icalpad.broken'); } catch (e) { /* fine */ } } }] : []),
+  ...(LS.get('icalpad.before') ? [{ label: 'Open the worksheet from before', act: async () => { const d = await within(DB.get('doc-before'), 2500); let doc = null; try { doc = d && d !== LATE ? cleanDoc(d) : null; } catch (e) { doc = null; } if (doc) replaceDoc(() => loadDoc(doc, true)); else toast('That worksheet is no longer stored.'); } }] : []),
   '-',
   { label: 'Copy as LaTeX', note: 'The whole worksheet as a LaTeX document', act: () => copyText(latexDoc(), 'LaTeX') },
   ...(framed ? [] : [{ label: 'Print or save as PDF', act: () => { setActive(null); setCursor(null); setTimeout(() => window.print(), 50); } }]),
@@ -4126,12 +4197,29 @@ $('#f-open').addEventListener('change', async e => {
 });
 $('#f-img').addEventListener('change', e => { const fs = [...e.target.files], at = S.pendingAt; e.target.value = ''; S.pendingAt = null; if (fs.length) addPictures(fs, at || undefined); });
 const exampleItems = () => EXAMPLES.map(x => ({ label: x.name, note: x.note, act: () => replaceDoc(() => loadDoc(docFrom(x.s, x.title), true)) }));
+/* LaTeX written to be read (an align* block, $$ … $$ over several lines, rows ending in \\) is shown as typeset math in a note. */
+const TEX_ENV = /\\begin\{(align|aligned|alignat|equation|gather|gathered|multline|eqnarray|flalign|split|displaymath)\*?\}/;
+function displayTex(t) {
+  const s = String(t).replace(/\r/g, '').trim();
+  if (TEX_ENV.test(s)) return true;
+  if (/^(\$\$|\\\[)/.test(s) && s.includes('\n')) return true;
+  return /\\\\\s*(\n|$)/.test(s) && s.includes('&') && /\\[A-Za-z]/.test(s);
+}
+function texNote(t) {
+  let s = String(t).replace(/\r/g, '').trim();
+  if (s.startsWith('$$') && s.endsWith('$$') && s.length > 4) s = s.slice(2, -2).trim();
+  else if (s.startsWith('\\[') && s.endsWith('\\]')) s = s.slice(2, -2).trim();
+  if (!TEX_ENV.test(s) && /\\\\/.test(s)) s = '\\begin{aligned}\n' + s + '\n\\end{aligned}';
+  return { type: 'text', src: '$$\n' + s + '\n$$', w: 720 };
+}
 function pasteText(text, at) {              // each pasted line becomes a math line when it reads as math, otherwise a note
+  if (displayTex(text)) { const rg = insertRegion(texNote(text), at || spot()); setActive(rg.id, false); commit(); return; }
   const lines = text.replace(/\r/g, '').split('\n').map(l => l.trim().replace(/^\$\$?|\$\$?$/g, '').replace(/^\\\[|\\\]$/g, '').replace(/^\\\(|\\\)$/g, '').trim()).filter(Boolean).slice(0, 60);
   let p = at || spot(), last = null;
   for (const ln of lines) {
     let math = true; try { Core.parseStatement(ln); } catch (e) { math = false; }
-    last = insertRegion(math ? { type: 'math', src: ln } : { type: 'text', src: ln, w: 420 }, p);
+    const tex = !math && /\\[A-Za-z]/.test(ln) && !ln.includes('$');       // LaTeX that is not a calculation: typeset it in a note
+    last = insertRegion(math ? { type: 'math', src: ln } : { type: 'text', src: tex ? '$' + ln.replace(/\\\\\s*$/, '') + '$' : ln, w: 420 }, p);
     p = { x: p.x, y: p.y + els.get(last.id).offsetHeight + 6, room: p.room };
   }
   if (last) { setActive(last.id, false); commit(); }
@@ -4257,7 +4345,7 @@ function settingsMenu(anchor) {
 function helpDialog() {
   dialog({ title: 'How iCalPad works', body: `<div class="help">${HELP.map(([h, rows]) => `<h3>${esc(h)}</h3>${rows.map(([c, d]) => `<div class="hr"><code>${esc(c)}</code><span>${esc(d)}</span></div>`).join('')}`).join('')}
     <h3>Keys</h3><div class="hr"><code>Enter</code><span>New line below</span></div><div class="hr"><code>↑ ↓</code><span>Previous or next line</span></div><div class="hr"><code>Esc</code><span>Finish editing</span></div><div class="hr"><code>Alt while dragging</code><span>Move without snapping</span></div>
-    <h3>LaTeX</h3><div class="hr"><code>\\frac{w L^2}{8} =</code><span>Any line can be typed or pasted as LaTeX</span></div><div class="hr"><code>Copy as LaTeX</code><span>In a line's menu, and under File for the whole page</span></div>
+    <h3>LaTeX</h3><div class="hr"><code>\\frac{w L^2}{8} =</code><span>Any line can be typed or pasted as LaTeX</span></div><div class="hr"><code>$$ \\begin{align*} … $$</code><span>In a note, LaTeX between $$ signs is shown typeset as written. Pasting an align* block makes such a note.</span></div><div class="hr"><code>Copy as LaTeX</code><span>In a line's menu, and under File for the whole page</span></div>
     <p class="ver">iCalPad version ${APP_VERSION}</p></div>` });
 }
 
@@ -4338,18 +4426,48 @@ window.addEventListener('resize', () => { closeMenu(); if (!narrow() !== wasFree
 if (window.ResizeObserver) new ResizeObserver(() => { for (const P of plots.values()) draw(P); }).observe($('#sheet'));
 
 // ---------- start ----------
+/* Until the worksheet is loaded, clicks and keys do nothing (instead of failing half way). */
+const GATE = e => { if (!S.doc) { e.stopImmediatePropagation(); if (e.cancelable && e.type !== 'keydown') e.preventDefault(); } };
+for (const t of ['pointerdown', 'mousedown', 'click', 'dblclick', 'keydown', 'paste', 'drop', 'contextmenu']) document.addEventListener(t, GATE, true);
+const LATE = {}, within = (pr, ms) => Promise.race([pr, new Promise(r => setTimeout(() => r(LATE), ms))]);
+const startDoc = () => docFrom(EXAMPLES[0].s, EXAMPLES[0].title);
 async function start(hot) {
-  Object.assign(S.set, LS.get('icalpad.set') || {});
-  applyTheme(); syncSolver();
-  toggleSide(narrow() ? false : LS.get('icalpad.side') === true);
-  await Promise.race([DB.open(), new Promise(r => setTimeout(r, 1200))]);
-  let doc = null;
+  try { Object.assign(S.set, LS.get('icalpad.set') || {}); applyTheme(); syncSolver(); toggleSide(narrow() ? false : LS.get('icalpad.side') === true); } catch (e) { /* defaults */ }
+  let doc = null, saved = null;
   try { doc = hot && hot.doc ? cleanDoc(hot.doc) : null; } catch (e) { doc = null; }
-  if (!doc) { try { const saved = (await DB.get('doc')) || LS.get('icalpad.doc'); doc = saved ? cleanDoc(saved) : null; } catch (e) { doc = null; } }
-  loadDoc(doc && doc.regions.length ? doc : docFrom(EXAMPLES[0].s, EXAMPLES[0].title), true);
+  if (!doc && !/[?&]reset\b/.test(location.search)) {
+    // Storage can be slow or stuck (seen in Safari). Wait a little, then go on without it, and do not save over what it holds.
+    const opened = await within(DB.open(), 2500);
+    saved = opened === true ? await within(DB.get('doc'), 2500) : LATE;
+    if (saved === LATE) { DB.held = true; saved = null; DB.onLate = lateStorage; setTimeout(() => { if (DB.held) toast('The browser is slow to return your saved worksheet. It is safe; it will appear when ready, or reload in a moment.'); }, 400); }
+    const ls = LS.get('icalpad.doc');
+    if (ls && (!saved || LS.get('icalpad.newer'))) {          // a newer copy kept while storage was stuck; keep the older one too
+      if (saved && opened === true && !DB.held) { DB.set('doc-before', saved); LS.set('icalpad.before', true); }
+      saved = ls;
+    }
+    try { doc = saved ? cleanDoc(saved) : null; } catch (e) { doc = null; }
+  } else if (!doc) {                              // ?reset: start fresh, but keep the saved worksheet so it can be opened again
+    DB.held = true;
+    DB.open().then(async ok => { if (ok !== true) return; const old = await within(DB.get('doc'), 2500); if (old === LATE) return; if (old) { DB.set('doc-before', old); LS.set('icalpad.before', true); } DB.held = false; persist(); });
+  }
+  try { loadDoc(doc && doc.regions.length ? doc : startDoc(), true); }
+  catch (e) {                                   // a saved worksheet that cannot be shown: keep it, and open the start page
+    try { LS.set('icalpad.broken', saved); } catch (x) { /* too large */ }
+    DB.held = true; S.doc = null; loadDoc(startDoc(), true);
+    toast('Your last worksheet could not be opened, so iCalPad started fresh. It was kept: use File, then Download the last worksheet.');
+  }
   if (LS.get('icalpad.adv') === true) advStart();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (S.doc.auto && S.hpos <= 0) { autoLayout(); persist(); } for (const P of plots.values()) { P.range = null; draw(P); } });
 }
+/* Storage answered after start-up gave up on it. If the page is untouched, show the saved worksheet; otherwise keep both. */
+async function lateStorage() {
+  DB.onLate = null;
+  const saved = await within(DB.get('doc'), 2500); if (saved === LATE) return;
+  if (saved && !S.dirty && S.hpos <= 0) { let d = null; try { d = cleanDoc(saved); } catch (e) { d = null; } if (d && d.regions.length) { loadDoc(d, true); toast('Your saved worksheet is back.'); } }
+  else if (saved) { DB.set('doc-before', saved); LS.set('icalpad.before', true); toast('Your saved worksheet loaded late. It is kept under File, Open the worksheet from before.'); }
+  DB.held = false; persist();
+}
+window.addEventListener('error', () => { if (!S.doc) { try { loadDoc(startDoc(), true); } catch (e) { /* nothing more to do */ } } });
 const hotApi = window.claude && window.claude.hot;
 if (hotApi && hotApi.snapshot) hotApi.snapshot(() => ({ doc: S.doc }));
 if (hotApi && hotApi.ready) hotApi.ready(start); else start((hotApi && hotApi.data) || {});
