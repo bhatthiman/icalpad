@@ -17,7 +17,7 @@ const aiCore = rd('70-ai-core.js').replace('"__SYSTEM_MD__"', () => JSON.stringi
 fs.writeFileSync(path.join(__dirname, 'dist', 'ai.cjs'), `${core}\n${rd('50-data.js')}\n${aiCore}\nmodule.exports = { Core, AICore, HELP, EXAMPLES, fromScript };\n`);
 
 const html = rd('shell.html')
-  .replace('/*__CSS__*/', () => rd('style.css'))
+  .replace('/*__CSS__*/', () => rd('style.css').replace('__SYMFONT__', () => fs.readFileSync(path.join(__dirname, 'src', 'fonts', 'icalpad-symbols.woff2')).toString('base64')).replace('__SYMRANGE__', () => rd('fonts/icalpad-symbols.unicodes.txt').trim()))
   .replace('/*__CORE__*/', () => core)
   .replace('/*__DATA__*/', () => rd('50-data.js'))
   .replace('/*__APP__*/', () => rd('60-app.js').replace('"__BRIDGE__"', () => JSON.stringify(rd('bridge.py'))).replace("'__VERSION__'", () => JSON.stringify(version)))

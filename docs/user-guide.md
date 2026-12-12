@@ -25,6 +25,16 @@ iCalPad is a free-form math page. You type definitions, equations and result lin
 
 Notes can hold headings (start with `#`) and math between `$` signs.
 
+### LaTeX
+
+- A math line accepts LaTeX that is a calculation, such as `\frac{w L^2}{8} =`.
+- LaTeX written to be read, such as a hand derivation in an `align*` block, goes in a note. Put it between `$$` signs, or just paste it: pasting an `align*` block (or several lines of `$$ … $$`) makes a note with the equations typeset and aligned on `&`. Notes show it as written; they do not calculate it.
+- **File, Copy as LaTeX** copies the whole page as a LaTeX document.
+
+### If the page does not respond
+
+iCalPad saves your page in the browser. If the browser's storage is slow, iCalPad now opens after a few seconds anyway and keeps your saved page safe. To start with a clean page while keeping the saved one, open the address with `?reset` at the end (for example `https://hse95.github.io/icalpad/?reset`); the saved page is then under **File, Open the worksheet from before**.
+
 ## Pictures
 
 Drop or paste a picture onto the page. Select it to draw on it with the pen, arrow, label and eraser tools. A stylus such as Apple Pencil draws directly on a selected picture.

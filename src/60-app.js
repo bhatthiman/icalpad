@@ -30,7 +30,9 @@ const LS = {
 /* The worksheet itself (which may hold pictures) is kept in IndexedDB, with localStorage as a fallback. */
 const DB = {
   db: null,
-  open() { return new Promise(res => { try { const r = indexedDB.open('icalpad', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { DB.db = r.result; res(true); }; r.onerror = () => res(false); } catch (e) { res(false); } }); },
+  held: false,                              // true when storage did not answer at startup: then saved work is never overwritten
+  onLate: null,
+  open() { return new Promise(res => { try { const r = indexedDB.open('icalpad', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { DB.db = r.result; res(true); if (DB.onLate) DB.onLate(); }; r.onerror = () => res(false); r.onblocked = () => res(false); } catch (e) { res(false); } }); },
   get(k) { return new Promise(res => { if (!DB.db) return res(null); try { const r = DB.db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); } catch (e) { res(null); } }); },
   set(k, v) { if (!DB.db) return false; try { DB.db.transaction('kv', 'readwrite').objectStore('kv').put(v, k); return true; } catch (e) { return false; } },
 };
@@ -89,7 +91,13 @@ const typing = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tag
 // ---------- history, storage ----------
 let cmT = 0, svT = 0, warned = false;
 const snapshot = () => JSON.stringify({ ...S.doc, images: undefined });
-function persist() { if (!DB.set('doc', S.doc) && !LS.set('icalpad.doc', S.doc) && !warned) { warned = true; toast('This worksheet is too large to keep in the browser. Use File, then Save as a file.'); } }
+function persist() {
+  if (!S.doc) return;
+  if (!DB.held && DB.set('doc', S.doc)) { if (LS.get('icalpad.newer')) { try { localStorage.removeItem('icalpad.doc'); localStorage.removeItem('icalpad.newer'); } catch (e) { /* fine */ } } return; }
+  if (DB.held && !S.dirty) return;                 // nothing of the user's to keep yet; leave the stored copy alone
+  if (LS.set('icalpad.doc', S.doc)) { if (DB.held) LS.set('icalpad.newer', true); return; }
+  if (!warned) { warned = true; toast('This worksheet is too large to keep in the browser. Use File, then Save as a file.'); }
+}
 let batchDepth = 0, batchDirty = false;      // > 0 while the assistant works: its changes become one undo step
 function commit() {
   if (batchDepth > 0) { batchDirty = true; clearTimeout(cmT); return; }
@@ -246,6 +254,14 @@ function buildMath(rg) {
   const e = el(`<section class="rg math" data-id="${rg.id}">${hdlHtml}<div class="body"><div class="view"></div><div class="edit"><input class="src" id="in-${rg.id}" type="text" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Math line" placeholder="Type math, for example  A := pi*r^2 ="></div><div class="msg" hidden></div></div></section>`);
   const inp = e.querySelector('.src'); inp.value = rg.src || ''; let auto = -1;
   inp.addEventListener('focus', () => setActive(rg.id, false));
+  inp.addEventListener('paste', ev => {         // several lines, or LaTeX written for display, cannot go in one math line
+    const t = ev.clipboardData && ev.clipboardData.getData('text/plain');
+    if (!t || (!t.trim().includes('\n') && !displayTex(t))) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const at = { x: rg.x, y: rg.y + (inp.value.trim() ? e.offsetHeight + 6 : 0), room: true };
+    if (!inp.value.trim()) removeRegion(rg.id);
+    pasteText(t, at);
+  });
   inp.addEventListener('input', ev => {
     if (ev.inputType === 'insertText') {    // typing : gives := in one keystroke
       const p = inp.selectionStart;
@@ -569,7 +585,7 @@ function paintMath(rg, e) {
   else if (r) {
     h = r.tex ? Core.texToHtml(r.tex) : `<span class="raw">${esc(rg.src)}</span>`;
     if (r.pending) h += '<span class="pend">solving…</span>';
-    else if (r.err) m = esc(r.err);
+    else if (r.err) { m = esc(r.err); if (/\\(begin|text|therefore|because|quad)\b|&|\\\\|\^\\#/.test(rg.src)) { note = true; m += '. This looks like LaTeX written to be read, not a calculation. <button type="button" data-totex>Show it typeset in a note</button>'; } }
     else {
       if (r.subTex) h += `<span class="sub">${Core.texToHtml(r.subTex)}</span>`;
       if (r.check !== undefined) h += stamp(r.check);
@@ -586,7 +602,11 @@ function paintMath(rg, e) {
   if (e._sig !== sig) { e._sig = sig; view.innerHTML = h; msg.hidden = !m; msg.className = 'msg' + (note ? ' note' : ''); msg.innerHTML = m; }
   e.classList.toggle('bad', !!(r && r.err));
 }
-rgsEl.addEventListener('click', e => { if (e.target.closest('[data-adv]')) solverMenu($('#b-solver').offsetParent ? $('#b-solver') : $('#b-more')); });
+rgsEl.addEventListener('click', e => {
+  if (e.target.closest('[data-adv]')) solverMenu($('#b-solver').offsetParent ? $('#b-solver') : $('#b-more'));
+  const tx = e.target.closest('[data-totex]');
+  if (tx) { const rg = region(tx.closest('.rg').dataset.id); if (rg) { const at = { x: rg.x, y: rg.y, room: false }, src = rg.src; removeRegion(rg.id); const n = insertRegion(texNote(src), at); setActive(n.id, false); commit(); } }
+});
 rgsEl.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('res')) { e.preventDefault(); const rg = region(e.target.closest('.rg').dataset.id); if (rg) unitMenu(rg, e.target); } });
 function recalc() {
   clearTimeout(rcT);
@@ -806,6 +826,8 @@ const fileItems = () => [
   { label: 'New worksheet', act: () => replaceDoc(() => { loadDoc({ v: 2, title: '', by: S.doc.by || '', date: today(), sheet: '1', auto: false, images: {}, regions: [] }, true); if (FREE) setCursor({ x: 26, y: 14 }); }) },
   { label: 'Open a file…', act: () => $('#f-open').click() },
   { label: 'Save as a file', kbd: 'Ctrl S', act: () => saveFile(fileName() + '.json', docJson()) },
+  ...(LS.get('icalpad.broken') ? [{ label: 'Download the last worksheet', note: 'The one that could not be opened', act: () => { saveFile('iCalPad recovered worksheet.json', JSON.stringify(LS.get('icalpad.broken'))); try { localStorage.removeItem('icalpad.broken'); } catch (e) { /* fine */ } } }] : []),
+  ...(LS.get('icalpad.before') ? [{ label: 'Open the worksheet from before', act: async () => { const d = await within(DB.get('doc-before'), 2500); let doc = null; try { doc = d && d !== LATE ? cleanDoc(d) : null; } catch (e) { doc = null; } if (doc) replaceDoc(() => loadDoc(doc, true)); else toast('That worksheet is no longer stored.'); } }] : []),
   '-',
   { label: 'Copy as LaTeX', note: 'The whole worksheet as a LaTeX document', act: () => copyText(latexDoc(), 'LaTeX') },
   ...(framed ? [] : [{ label: 'Print or save as PDF', act: () => { setActive(null); setCursor(null); setTimeout(() => window.print(), 50); } }]),
@@ -817,12 +839,29 @@ $('#f-open').addEventListener('change', async e => {
 });
 $('#f-img').addEventListener('change', e => { const fs = [...e.target.files], at = S.pendingAt; e.target.value = ''; S.pendingAt = null; if (fs.length) addPictures(fs, at || undefined); });
 const exampleItems = () => EXAMPLES.map(x => ({ label: x.name, note: x.note, act: () => replaceDoc(() => loadDoc(docFrom(x.s, x.title), true)) }));
+/* LaTeX written to be read (an align* block, $$ … $$ over several lines, rows ending in \\) is shown as typeset math in a note. */
+const TEX_ENV = /\\begin\{(align|aligned|alignat|equation|gather|gathered|multline|eqnarray|flalign|split|displaymath)\*?\}/;
+function displayTex(t) {
+  const s = String(t).replace(/\r/g, '').trim();
+  if (TEX_ENV.test(s)) return true;
+  if (/^(\$\$|\\\[)/.test(s) && s.includes('\n')) return true;
+  return /\\\\\s*(\n|$)/.test(s) && s.includes('&') && /\\[A-Za-z]/.test(s);
+}
+function texNote(t) {
+  let s = String(t).replace(/\r/g, '').trim();
+  if (s.startsWith('$$') && s.endsWith('$$') && s.length > 4) s = s.slice(2, -2).trim();
+  else if (s.startsWith('\\[') && s.endsWith('\\]')) s = s.slice(2, -2).trim();
+  if (!TEX_ENV.test(s) && /\\\\/.test(s)) s = '\\begin{aligned}\n' + s + '\n\\end{aligned}';
+  return { type: 'text', src: '$$\n' + s + '\n$$', w: 720 };
+}
 function pasteText(text, at) {              // each pasted line becomes a math line when it reads as math, otherwise a note
+  if (displayTex(text)) { const rg = insertRegion(texNote(text), at || spot()); setActive(rg.id, false); commit(); return; }
   const lines = text.replace(/\r/g, '').split('\n').map(l => l.trim().replace(/^\$\$?|\$\$?$/g, '').replace(/^\\\[|\\\]$/g, '').replace(/^\\\(|\\\)$/g, '').trim()).filter(Boolean).slice(0, 60);
   let p = at || spot(), last = null;
   for (const ln of lines) {
     let math = true; try { Core.parseStatement(ln); } catch (e) { math = false; }
-    last = insertRegion(math ? { type: 'math', src: ln } : { type: 'text', src: ln, w: 420 }, p);
+    const tex = !math && /\\[A-Za-z]/.test(ln) && !ln.includes('$');       // LaTeX that is not a calculation: typeset it in a note
+    last = insertRegion(math ? { type: 'math', src: ln } : { type: 'text', src: tex ? '$' + ln.replace(/\\\\\s*$/, '') + '$' : ln, w: 420 }, p);
     p = { x: p.x, y: p.y + els.get(last.id).offsetHeight + 6, room: p.room };
   }
   if (last) { setActive(last.id, false); commit(); }
@@ -948,7 +987,7 @@ function settingsMenu(anchor) {
 function helpDialog() {
   dialog({ title: 'How iCalPad works', body: `<div class="help">${HELP.map(([h, rows]) => `<h3>${esc(h)}</h3>${rows.map(([c, d]) => `<div class="hr"><code>${esc(c)}</code><span>${esc(d)}</span></div>`).join('')}`).join('')}
     <h3>Keys</h3><div class="hr"><code>Enter</code><span>New line below</span></div><div class="hr"><code>↑ ↓</code><span>Previous or next line</span></div><div class="hr"><code>Esc</code><span>Finish editing</span></div><div class="hr"><code>Alt while dragging</code><span>Move without snapping</span></div>
-    <h3>LaTeX</h3><div class="hr"><code>\\frac{w L^2}{8} =</code><span>Any line can be typed or pasted as LaTeX</span></div><div class="hr"><code>Copy as LaTeX</code><span>In a line's menu, and under File for the whole page</span></div>
+    <h3>LaTeX</h3><div class="hr"><code>\\frac{w L^2}{8} =</code><span>Any line can be typed or pasted as LaTeX</span></div><div class="hr"><code>$$ \\begin{align*} … $$</code><span>In a note, LaTeX between $$ signs is shown typeset as written. Pasting an align* block makes such a note.</span></div><div class="hr"><code>Copy as LaTeX</code><span>In a line's menu, and under File for the whole page</span></div>
     <p class="ver">iCalPad version ${APP_VERSION}</p></div>` });
 }
 
@@ -1029,18 +1068,48 @@ window.addEventListener('resize', () => { closeMenu(); if (!narrow() !== wasFree
 if (window.ResizeObserver) new ResizeObserver(() => { for (const P of plots.values()) draw(P); }).observe($('#sheet'));
 
 // ---------- start ----------
+/* Until the worksheet is loaded, clicks and keys do nothing (instead of failing half way). */
+const GATE = e => { if (!S.doc) { e.stopImmediatePropagation(); if (e.cancelable && e.type !== 'keydown') e.preventDefault(); } };
+for (const t of ['pointerdown', 'mousedown', 'click', 'dblclick', 'keydown', 'paste', 'drop', 'contextmenu']) document.addEventListener(t, GATE, true);
+const LATE = {}, within = (pr, ms) => Promise.race([pr, new Promise(r => setTimeout(() => r(LATE), ms))]);
+const startDoc = () => docFrom(EXAMPLES[0].s, EXAMPLES[0].title);
 async function start(hot) {
-  Object.assign(S.set, LS.get('icalpad.set') || {});
-  applyTheme(); syncSolver();
-  toggleSide(narrow() ? false : LS.get('icalpad.side') === true);
-  await Promise.race([DB.open(), new Promise(r => setTimeout(r, 1200))]);
-  let doc = null;
+  try { Object.assign(S.set, LS.get('icalpad.set') || {}); applyTheme(); syncSolver(); toggleSide(narrow() ? false : LS.get('icalpad.side') === true); } catch (e) { /* defaults */ }
+  let doc = null, saved = null;
   try { doc = hot && hot.doc ? cleanDoc(hot.doc) : null; } catch (e) { doc = null; }
-  if (!doc) { try { const saved = (await DB.get('doc')) || LS.get('icalpad.doc'); doc = saved ? cleanDoc(saved) : null; } catch (e) { doc = null; } }
-  loadDoc(doc && doc.regions.length ? doc : docFrom(EXAMPLES[0].s, EXAMPLES[0].title), true);
+  if (!doc && !/[?&]reset\b/.test(location.search)) {
+    // Storage can be slow or stuck (seen in Safari). Wait a little, then go on without it, and do not save over what it holds.
+    const opened = await within(DB.open(), 2500);
+    saved = opened === true ? await within(DB.get('doc'), 2500) : LATE;
+    if (saved === LATE) { DB.held = true; saved = null; DB.onLate = lateStorage; setTimeout(() => { if (DB.held) toast('The browser is slow to return your saved worksheet. It is safe; it will appear when ready, or reload in a moment.'); }, 400); }
+    const ls = LS.get('icalpad.doc');
+    if (ls && (!saved || LS.get('icalpad.newer'))) {          // a newer copy kept while storage was stuck; keep the older one too
+      if (saved && opened === true && !DB.held) { DB.set('doc-before', saved); LS.set('icalpad.before', true); }
+      saved = ls;
+    }
+    try { doc = saved ? cleanDoc(saved) : null; } catch (e) { doc = null; }
+  } else if (!doc) {                              // ?reset: start fresh, but keep the saved worksheet so it can be opened again
+    DB.held = true;
+    DB.open().then(async ok => { if (ok !== true) return; const old = await within(DB.get('doc'), 2500); if (old === LATE) return; if (old) { DB.set('doc-before', old); LS.set('icalpad.before', true); } DB.held = false; persist(); });
+  }
+  try { loadDoc(doc && doc.regions.length ? doc : startDoc(), true); }
+  catch (e) {                                   // a saved worksheet that cannot be shown: keep it, and open the start page
+    try { LS.set('icalpad.broken', saved); } catch (x) { /* too large */ }
+    DB.held = true; S.doc = null; loadDoc(startDoc(), true);
+    toast('Your last worksheet could not be opened, so iCalPad started fresh. It was kept: use File, then Download the last worksheet.');
+  }
   if (LS.get('icalpad.adv') === true) advStart();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (S.doc.auto && S.hpos <= 0) { autoLayout(); persist(); } for (const P of plots.values()) { P.range = null; draw(P); } });
 }
+/* Storage answered after start-up gave up on it. If the page is untouched, show the saved worksheet; otherwise keep both. */
+async function lateStorage() {
+  DB.onLate = null;
+  const saved = await within(DB.get('doc'), 2500); if (saved === LATE) return;
+  if (saved && !S.dirty && S.hpos <= 0) { let d = null; try { d = cleanDoc(saved); } catch (e) { d = null; } if (d && d.regions.length) { loadDoc(d, true); toast('Your saved worksheet is back.'); } }
+  else if (saved) { DB.set('doc-before', saved); LS.set('icalpad.before', true); toast('Your saved worksheet loaded late. It is kept under File, Open the worksheet from before.'); }
+  DB.held = false; persist();
+}
+window.addEventListener('error', () => { if (!S.doc) { try { loadDoc(startDoc(), true); } catch (e) { /* nothing more to do */ } } });
 const hotApi = window.claude && window.claude.hot;
 if (hotApi && hotApi.snapshot) hotApi.snapshot(() => ({ doc: S.doc }));
 if (hotApi && hotApi.ready) hotApi.ready(start); else start((hotApi && hotApi.data) || {});
