@@ -61,6 +61,7 @@ const tu = (tool, input) => ({ tool, input });
   // ---------- beam: M = wL^2/8 with w = 20 kN/m and L = 6 m ----------
   await fresh();
   await p.click('.aip-mode [data-mode="solve"]');
+  await p.waitForTimeout(900);                       // let the page record clearing it as its own undo step first
   const h0 = await p.evaluate(() => window.iCalPad.state.hist.length);
   script = [
     sse([{ thinking: '', signature: 'sig-a' }, tu('add_block', { type: 'heading', content: 'Simply supported beam', level: 1 }), tu('add_block', { type: 'definition', content: 'w := 20 kN/m' }), tu('add_block', { type: 'definition', content: 'L := 6 m' }), tu('add_block', { type: 'definition', content: 'M := w*L^2/8' }), tu('add_block', { type: 'result', content: 'M = kN*m' })], 'tool_use'),

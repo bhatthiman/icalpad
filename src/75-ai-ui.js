@@ -150,6 +150,7 @@ function setEngine(e) {
   if (st.busy) { toast('Wait for the reply to finish, or press Stop.'); showSetup(true); return; }
   const had = st.messages.length || logEl.querySelector('.am');
   st.engine = e === 'nano' && BASIC ? 'nano' : 'claude'; pref('icalpad.ai.engine', st.engine);
+  if (nano() && st.pending.some(a => !a.src)) { st.pending = st.pending.filter(a => a.src); drawAtt(); toast('Gemini Nano reads pictures, not PDF files, so the PDF waiting to be sent was removed.'); }
   if (had) { newChat(); toast('AI model changed, so a new chat was started.'); }
   else { logEl.textContent = ''; empty(); }
   if (nano()) Nano.check();
@@ -213,12 +214,16 @@ function nanoCard(box) {
     if (Nano.error()) p('The last attempt failed: ' + Nano.error(), 'aip-warn');
     btn('Download Gemini Nano (about 4 GB)', () => Nano.download());
   } else if (s === 'downloading') {
-    const pct = Math.round(Nano.progress() * 100);
-    p(`Downloading Gemini Nano… ${pct}%`, 'aip-dl');
-    const bar = document.createElement('progress'); bar.max = 1; bar.value = Nano.progress(); bar.setAttribute('aria-label', 'Download progress'); box.append(bar);
+    const known = Nano.progress() >= 0, pct = Math.round(Math.max(0, Nano.progress()) * 100);
+    p(known ? `Downloading Gemini Nano… ${pct}%` : 'Chrome is downloading Gemini Nano…', 'aip-dl');
+    const bar = document.createElement('progress'); bar.max = 1; if (known) bar.value = Nano.progress(); bar.setAttribute('aria-label', 'Download progress'); box.append(bar);
     p('You can keep working. Chrome goes on downloading in the background, and the page does not need to stay open.', 'muted');
   } else if (s === 'available') p('Ready on this computer.', 'aip-ok');
-  else if (s === 'error') { p('Chrome could not start Gemini Nano: ' + Nano.error(), 'aip-warn'); btn('Try again', () => Nano.download(), 'btn line'); }
+  else if (s === 'error') {
+    p((Nano.errorFrom() === 'check' ? 'Chrome could not say whether Gemini Nano can run here: ' : 'Chrome could not start Gemini Nano: ') + Nano.error(), 'aip-warn');
+    // Retrying a failed check only asks again; only a failed start (after Download) starts it again.
+    btn('Try again', () => (Nano.errorFrom() === 'check' ? Nano.check() : Nano.download()), 'btn line');
+  }
   p(NANO_TEXT.scope, 'aip-small');
 }
 function paintNano() {
@@ -327,9 +332,18 @@ function undoFrom(k) {
   if (st.busy || k < 0) return;
   const gone = st.turns.slice(k).filter(t => !t.done);
   if (!gone.length) return;
-  let skipped = 0;
+  let skipped = 0, edited = 0;
   Cmd.begin();
-  try { for (const t of gone.slice().reverse()) skipped += A.undoTurn(Cmd, t.log).skipped.length; } finally { Cmd.end(); }
+  try {
+    for (const t of gone.slice().reverse()) {
+      if (t.kind === 'basic') {
+        const here = t.ids.filter(id => Cmd.region(id));
+        if (!here.length) continue;                                   // already taken back with the page's own Undo
+        edited += t.ids.filter((id, i) => Cmd.region(id) && Cmd.region(id).src !== t.srcs[i]).length;
+      }
+      skipped += A.undoTurn(Cmd, t.log).skipped.length;
+    }
+  } finally { Cmd.end(); }
   gone.forEach((t, i) => {
     t.done = true; t.v.undo.dataset.done = '1'; t.v.undo.disabled = true;
     if (i === 0) t.v.undo.textContent = 'AI changes undone';
@@ -338,7 +352,8 @@ function undoFrom(k) {
   });
   const claude = gone.filter(t => t.kind === 'claude').length;
   if (claude) st.note = claude === 1 ? '(I undid the worksheet changes from your previous reply.)' : `(I undid the worksheet changes from your last ${claude} replies.)`;
-  toast(skipped ? `Undone. ${skipped} ${skipped === 1 ? 'block you edited afterwards was' : 'blocks you edited afterwards were'} left as they are.`
+  toast(edited ? `Undone, with ${edited === 1 ? 'the edit you made' : `the ${edited} edits you made`} to those lines afterwards. Ctrl+Z brings ${edited === 1 ? 'it' : 'them'} back.`
+    : skipped ? `Undone. ${skipped} ${skipped === 1 ? 'block you edited afterwards was' : 'blocks you edited afterwards were'} left as they are.`
     : gone.length > 1 ? `The changes from that reply and the ${gone.length - 1} after it were undone.` : 'The changes from that reply were undone.');
   refreshHints();
 }
@@ -430,16 +445,16 @@ function currentBasic() {
 function readBack(cur) {
   const regs = Cmd.regions().filter(r => r.ag === cur.group), built = new Map();
   if (cur.ids) cur.ids.forEach((id, i) => built.set(id, cur.form.items[i]));
-  const items = [], lost = [];
+  const items = [], lost = [], kept = [];
   for (const it of Basic.fromBlocks(regs)) {
     if (it.type !== 'raw') { items.push(strip(it)); continue; }
-    lost.push(it.id);
-    const was = built.get(it.id); if (was) items.push(strip(was));
+    const was = built.get(it.id);
+    if (was) { lost.push(it.id); items.push(strip(was)); } else kept.push(it.id);   // nothing to put in its place: leave it as the user wrote it
   }
-  return { form: { kind: 'worksheet', title: (cur.form && cur.form.title) || '', items }, lost };
+  return { form: { kind: 'worksheet', title: (cur.form && cur.form.title) || '', items }, lost, kept };
 }
 /** Write a form on the page: in place of the group `replace` (same spot, one undo step), or below everything. */
-function buildForm(form, replace) {
+function buildForm(form, replace, keep = []) {
   const group = newGroup(), lines = [];
   for (const it of form.items) { const l = Basic.line(it); if (l) lines.push({ it, spec: { type: l.type, src: l.src, ag: group, ...(it.label && (it.type === 'given' || it.type === 'formula') ? { al: it.label } : {}) } }); }
   const log = [], before = Cmd.positions(), ids = [];
@@ -447,7 +462,7 @@ function buildForm(form, replace) {
   try {
     let at = null;
     if (replace) {
-      const old = Cmd.regions().filter(r => r.ag === replace.group);
+      const old = Cmd.regions().filter(r => r.ag === replace.group && !keep.includes(r.id));
       if (old.length) at = { x: old[0].x, y: old[0].y };
       for (const r of old) { const copy = Cmd.remove(r.id); if (copy) log.push({ op: 'delete', id: r.id, copy }); }
     }
@@ -455,12 +470,13 @@ function buildForm(form, replace) {
       const rg = k === 0 && at ? Cmd.addAt(l.spec, at.x, at.y) : Cmd.add(l.spec, ids.length ? ids[ids.length - 1] : undefined);
       ids.push(rg.id); log.push({ op: 'add', id: rg.id });   // no src: undo takes the whole group away, edited or not, and puts back what it replaced
     });
+    Cmd.stack(ids);
     const now = Cmd.positions(), from = {}, to = {};
     for (const id in before) if (now[id] && (now[id].x !== before[id].x || now[id].y !== before[id].y)) { from[id] = before[id]; to[id] = now[id]; }
     if (Object.keys(from).length) log.push({ op: 'move', from, to });
   } finally { Cmd.end(); }
   Cmd.evaluate();
-  return { group, ids, log, form: { ...form, items: lines.map(l => l.it) } };
+  return { group, ids, log, srcs: ids.map(id => (Cmd.region(id) || {}).src), form: { ...form, items: lines.map(l => l.it) } };
 }
 const OUT = {
   first: 'This is outside what the basic mode can do. It writes the givens, formulas, results and checks of one calculation, and iCalPad computes them. Choose Claude in Settings for it.',
@@ -475,11 +491,13 @@ const abortable = (p, signal) => new Promise((res, rej) => {
 async function sendBasic() {
   const text = ta.value.trim(), atts = st.pending.slice();
   if (!text && !atts.length) return;
-  const s = Nano.state();
+  let s = Nano.state();
+  if (s !== 'available') s = await Nano.check();          // a download may have finished since the card was drawn
   if (s !== 'available') {
     toast(s === 'downloading' ? 'Gemini Nano is still downloading. Your message is kept: send it when the download ends.' : 'Gemini Nano is not ready on this computer. See the card above the chat.');
     Nano.check(); paintNano(); return;
   }
+  if (atts.some(a => !a.src)) { toast('Gemini Nano reads pictures, not PDF files. Remove the PDF, or choose Claude in Settings.'); return; }
   if (text.length > NANO_MAX) { toast(`That message is ${text.length.toLocaleString('en-US')} characters. Gemini Nano takes up to ${NANO_MAX.toLocaleString('en-US')}. Shorten it, or choose Claude in Settings.`); return; }
   st.pending = []; ta.value = ''; grow(); drawAtt();
   const ep = logEl.querySelector('.aip-empty'); if (ep) ep.remove();
@@ -487,6 +505,12 @@ async function sendBasic() {
   await runBasic(text, atts.filter(a => a.src));
 }
 /** One basic-mode request: read it (or the change), check it in code, build it at once, and report. */
+/** Unit names that a variable on the page hides for lines written at this group's place (m := 1200 kg hides m). */
+function hiddenUnits(group) {
+  const regs = Cmd.regions(), res = Cmd.evaluate(), at = group ? regs.findIndex(r => r.ag === group) : regs.length, out = new Set();
+  for (const r of regs.slice(0, at < 0 ? regs.length : at)) { if (r.ag === group) continue; const x = res.get(r.id); if (x && x.name && unitOk(x.name) && !/[^A-Za-z]/.test(x.name)) out.add(x.name); }
+  return out;
+}
 async function runBasic(text, atts, v = botMsg()) {
   const gen = st.gen, mine = () => gen === st.gen;
   // A follow-up starts from the worksheet as it is on the page now (hand edits included).
@@ -500,8 +524,8 @@ async function runBasic(text, atts, v = botMsg()) {
     const before = fresh ? null : now;
     const request = Basic.normalizeUnits(text);
     let res;
-    if (fresh) res = Basic.finishFirst(await abortable(Nano.ask(request || 'Write the worksheet for the calculation in this picture.', atts.map(a => dataBlob(a.src)), ctrl.signal), ctrl.signal));
-    else res = Basic.finishCorrection(before.form, await abortable(Nano.ask(Basic.correctionPrompt(before.form, request), [], ctrl.signal), ctrl.signal), text);
+    if (fresh) res = Basic.finishFirst(await abortable(Nano.ask(request || 'Write the worksheet for the calculation in this picture.', atts.map(a => dataBlob(a.src)), ctrl.signal), ctrl.signal), { hidden: hiddenUnits(null) });
+    else res = Basic.finishCorrection(before.form, await abortable(Nano.ask(Basic.correctionPrompt(before.form, request), [], ctrl.signal), ctrl.signal), text, { hidden: hiddenUnits(cur.group) });
     if (!mine()) return;
     const secs = (performance.now() - t0) / 1000;
     v.use.textContent = `Gemini Nano on this computer, ${secs.toFixed(1)} s`;
@@ -512,8 +536,8 @@ async function runBasic(text, atts, v = botMsg()) {
     if (before && !changed.length) return say(v, `I did not find a change to make in "${text.slice(0, 160)}". Say what to change, such as a new value with its unit, "remove the check" or "rename L to L_span".`);
     const handEdits = !fresh && cur.form ? Basic.changes(cur.form, before.form) : [];
     v.st.textContent = fresh ? 'Writing the worksheet…' : 'Changing the worksheet…';
-    const b = buildForm(res.form, fresh ? null : cur);
-    const t = { kind: 'basic', v, log: b.log, done: false, group: b.group, ids: b.ids, form: b.form, request: text, picture: atts.length > 0, fresh, changed, dropped: res.dropped, notes: res.notes, handEdits, lost: before ? before.lost.length : 0,
+    const b = buildForm(res.form, fresh ? null : cur, before ? before.kept : []);
+    const t = { kind: 'basic', v, log: b.log, done: false, group: b.group, ids: b.ids, srcs: b.srcs, form: b.form, request: text, picture: atts.length > 0, fresh, changed, dropped: res.dropped, notes: res.notes, handEdits, lost: before ? before.lost.length : 0, kept: before ? before.kept.length : 0,
       prevForm: before && before.form, builtForm: cur && cur.form, baseSources: cur && cur.sources };
     addUndo(t); report(t); Cmd.flash(b.ids);
   } catch (e) {
@@ -573,6 +597,7 @@ function report(t) {
     const ul = document.createElement('ul'); for (const c of t.changed) { const li = document.createElement('li'); li.textContent = c; ul.append(li); } box.append(ul); v.tx.append(box);
   }
   if (t.handEdits && t.handEdits.length) v.tx.append(line('Your edits on the page were kept: ' + t.handEdits.join('; ') + '.', 'muted'));
+  if (t.kept) v.tx.append(line(`${t.kept === 1 ? 'One line you edited by hand could not be read, so it was' : `${t.kept} lines you edited by hand could not be read, so they were`} left on the page as you wrote ${t.kept === 1 ? 'it' : 'them'}.`, 'aip-warn'));
   if (t.lost) v.tx.append(line(`${t.lost === 1 ? 'One line you edited by hand could not be read, so it was' : `${t.lost} lines you edited by hand could not be read, so they were`} replaced. Undo AI changes brings ${t.lost === 1 ? 'it' : 'them'} back.`, 'aip-warn'));
   t.sources = sourcesOf(t);
   const rows = Basic.describe(t.form, '', false).map(r => ({ ...r, source: r.kind === 'given' ? t.sources[r.name] || 'unchanged' : r.source })).map(r => {
@@ -582,7 +607,7 @@ function report(t) {
     return [cell, r.kind === 'formula' ? Object.assign(document.createElement('code'), { textContent: r.value }) : r.value, src];
   });
   if (rows.length) { v.tx.append(line(t.fresh ? 'What Gemini Nano read, and what it assumed:' : 'The values now:', 'bm-h')); v.tx.append(table('What Gemini Nano read and what was assumed', ['Name', 'Value', 'From'], rows)); }
-  if (good.length) { v.tx.append(line('Results computed by iCalPad:', 'bm-h')); v.tx.append(table('Results computed by iCalPad', ['Quantity', 'Result'], good.map(r => [Object.assign(document.createElement('code'), { textContent: r.what }), r.value === 'NG' ? Object.assign(document.createElement('b'), { className: 'bm-ng', textContent: 'NG' }) : r.value === 'OK' ? Object.assign(document.createElement('b'), { className: 'bm-ok', textContent: 'OK' }) : Basic.pretty(r.value)]), 'bm-res')); }
+  if (good.length) { v.tx.append(line('Results computed by iCalPad:', 'bm-h')); v.tx.append(table('Results computed by iCalPad', ['Quantity', 'Result'], good.map(r => [Object.assign(document.createElement('code'), { textContent: r.what }), r.value === 'NG' ? Object.assign(document.createElement('b'), { className: 'bm-ng', textContent: 'NG' }) : r.value === 'OK' ? Object.assign(document.createElement('b'), { className: 'bm-ok', textContent: 'OK' }) : r.value ? Basic.pretty(r.value) : Object.assign(document.createElement('span'), { className: 'bm-ng', textContent: 'not computed' })]), 'bm-res')); }
   if (bad.length) v.tx.append(line('iCalPad could not compute: ' + bad.map(r => `${r.what} (${r.err})`).join('; ') + '. The line is marked on the worksheet.', 'aip-warn'));
   if (t.dropped && t.dropped.length) v.tx.append(line('Left out: ' + t.dropped.map(d => `${d.item.name || d.item.expr || d.item.text || d.item.type} (${d.reason})`).join('; ') + '.', 'muted'));
   if (t.notes && t.notes.length) v.tx.append(line(t.notes.join(' '), 'muted'));
@@ -603,6 +628,7 @@ function refreshHints() {
 }
 function closeEditor(t) { if (t.editor) { t.editor.remove(); t.editor = null; if (t.hint) t.hint.hidden = !(t === currentBasic() && !t.done); } }
 const unitOk = u => { if (!u) return true; try { Core.unitInfo(u); return true; } catch (e) { return false; } };
+const sameKind = (a, b) => { try { return Core.unitInfo(a || '1').d.join() === Core.unitInfo(b || '1').d.join(); } catch (e) { return false; } };
 /** The values of the latest worksheet in a small form: change them, then Rebuild (a new reply with its own undo). */
 function openEditor(t) {
   if (st.busy || t.editor) return;
@@ -631,6 +657,7 @@ function openEditor(t) {
       const val = Number(x.num.value), unit = Basic.normalizeUnits(x.un.value.trim());
       if (x.num.value.trim() === '' || !Number.isFinite(val)) { msg.hidden = false; msg.textContent = `Type a number for ${x.g.name}.`; x.num.focus(); return; }
       if (!unitOk(unit)) { msg.hidden = false; msg.textContent = `iCalPad does not know the unit "${unit}" for ${x.g.name}.`; x.un.focus(); return; }
+      if (unit !== x.g.unit && !sameKind(unit, x.g.unit)) { msg.hidden = false; msg.textContent = `${unit || 'No unit'} is not the same kind of unit as ${x.g.unit || 'no unit'} for ${x.g.name}.`; x.un.focus(); return; }
       if (val !== x.g.value || unit !== x.g.unit) edits.push({ name: x.g.name, value: val, unit });
     }
     closeEditor(t);
@@ -641,13 +668,14 @@ function openEditor(t) {
 }
 /** Rebuild the latest worksheet with values typed into its editor, starting from the page as it is now. */
 function rebuildWith(t, edits) {
-  const before = readBack(t), form = JSON.parse(JSON.stringify(before.form));
-  for (const e of edits) { const g = form.items.find(i => i.type === 'given' && i.name === e.name); if (g) { g.value = e.value; g.unit = e.unit; } }
-  const checked = Basic.check(form), changed = Basic.changes(before.form, checked.form);
-  if (!changed.length) { toast('No values were changed.'); return; }
+  const before = readBack(t), form = JSON.parse(JSON.stringify(before.form)), gone = [];
+  for (const e of edits) { const g = form.items.find(i => i.type === 'given' && i.name === e.name); if (g) { g.value = e.value; g.unit = e.unit; } else gone.push(e.name); }
+  if (gone.length) toast(`${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} no longer on the page, so ${gone.length === 1 ? 'that value was' : 'those values were'} not used.`);
+  const checked = Basic.check(form, { hidden: hiddenUnits(t.group) }), changed = Basic.changes(before.form, checked.form);
+  if (!changed.length) { if (!gone.length) toast('No values were changed.'); return; }
   const v = botMsg(), handEdits = t.form ? Basic.changes(t.form, before.form) : [];
-  const b = buildForm(checked.form, t);
-  const nt = { kind: 'basic', v, log: b.log, done: false, group: b.group, ids: b.ids, form: b.form, request: '', picture: false, fresh: false, edit: true, changed, dropped: checked.dropped, notes: checked.notes, handEdits, lost: before.lost.length,
+  const b = buildForm(checked.form, t, before.kept);
+  const nt = { kind: 'basic', v, log: b.log, done: false, group: b.group, ids: b.ids, srcs: b.srcs, form: b.form, kept: before.kept.length, request: '', picture: false, fresh: false, edit: true, changed, dropped: checked.dropped, notes: checked.notes, handEdits, lost: before.lost.length,
     prevForm: before.form, builtForm: t.form, baseSources: t.sources };
   addUndo(nt); report(nt); Cmd.flash(b.ids); refreshHints();
 }

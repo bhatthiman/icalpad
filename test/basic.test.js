@@ -19,6 +19,8 @@ const BEAM = form([
 const value = (f, n) => (f.items.find(i => i.name === n) || {}).value;
 const unit = (f, n) => (f.items.find(i => i.name === n) || {}).unit;
 const res = f => Object.fromEntries(B.results(f).map(r => [r.what, r.value ?? r.err]));
+const follow = (cur, items, msg) => B.finishCorrection(cur, raw(items), msg).form;
+
 
 // ---------- schema ----------
 {
@@ -76,6 +78,40 @@ const res = f => Object.fromEntries(B.results(f).map(r => [r.what, r.value ?? r.
   ok(B.describe(r.form, 'I = 0.00008 m^4', false).find(x => x.name === 'I').source === 'read', 'table: the same value in other units counts as read');
 }
 
+// ---------- rules added after the first real Gemini Nano run (tools/on-device-eval/RESULTS.md) ----------
+{
+  const show = f => f.items.map(i => B.line(i)).filter(Boolean).map(l => l.src);
+  let r = B.finishFirst(raw([I('given', { name: 'm', value: 5, unit: 'kg' }), I('given', { name: 'h', value: 3, unit: 'm' }), I('formula', { name: 'PE', expr: 'm * h * 9.8' }), I('result', { expr: 'PE', unit: 'J' })]));
+  ok(show(r.form).includes('PE := m_1 * h * (9.8 m/s^2)') && res(r.form).PE === '147 J', 'gravity written as a bare number gets its unit', [show(r.form), res(r.form)]);
+  r = B.finishFirst(raw([I('given', { name: 'W', value: 100, unit: 'lb' }), I('formula', { name: 'm2', expr: 'W / 32.2' })]));
+  ok(show(r.form).includes('m2 := W / (32.2 ft/s^2)'), 'and in ft/s^2 for 32.2', show(r.form));
+  r = B.finishFirst(raw([I('given', { name: 'a', value: 9.81, unit: 'm' }), I('formula', { name: 'b2', expr: '2*a + 9.81 m' })]));
+  ok(show(r.form).includes('b2 := 2*a + 9.81 m'), 'a number that already has a unit is left alone', show(r.form));
+  r = B.finishFirst(raw([I('given', { name: 'w', value: 200, unit: 'mm' }), I('given', { name: 'h', value: 400, unit: 'mm' }), I('formula', { name: 'I', expr: 'b * h^3 / 12' }), I('result', { expr: 'I', unit: 'mm^4' })]));
+  ok(show(r.form).includes('I := b * h^3 / 12') && /No value yet for b/.test(res(r.form).I), 'an undefined name stays undefined and iCalPad reports it (guessing which value it meant can be silently wrong)', [show(r.form), res(r.form)]);
+  r = B.finishFirst(raw([I('given', { name: 'w', value: 200, unit: 'mm' }), I('given', { name: 'd', value: 5, unit: 'mm' }), I('formula', { name: 'A2', expr: 'b * h' })]));
+  ok(show(r.form).includes('A2 := b * h'), 'but not when it is unclear', show(r.form));
+  r = B.finishFirst(raw([I('given', { name: 'V', value: 12, unit: 'V' }), I('given', { name: 'R', value: 4, unit: 'Ω' }), I('formula', { name: 'Ic', expr: 'V / R' }), I('result', { expr: 'Ic', unit: 'A' })]));
+  ok(show(r.form).includes('R := 4 ohm') && res(r.form).Ic === '3 amp', 'Ω and A are iCalPad\'s ohm and amp', [show(r.form), res(r.form)]);
+  ok(B.normalizeUnits('a 220 ohms resistor at 5 volts, 2 amps, 60 watts, 4Ω') === 'a 220 ohm resistor at 5 V, 2 amp, 60 W, 4 ohm', 'electrical unit words', B.normalizeUnits('a 220 ohms resistor at 5 volts, 2 amps, 60 watts, 4Ω'));
+  // "rename" after the model already renamed: the check is not doubled
+  const renamed = BEAM.items.map(i => i.type === 'check' ? { ...i, expr: 'delta <= L_span/360' } : i.name === 'L' ? { ...i, name: 'L_span' } : i.expr ? { ...i, expr: i.expr.replace(/\bL\b/g, 'L_span') } : i);
+  const f7 = follow(BEAM, renamed, 'Rename L to L_span');
+  ok(f7.items.filter(i => i.type === 'check').length === 1 && lines(f7).includes('delta <= L_span/360'), 'rename: one check, not two', lines(f7));
+  // "the load" names the value whose label says load
+  const f9 = follow(BEAM, BEAM.items.map(i => i.name === 'w' ? { ...i, value: 24 } : i), 'Double the load');
+  ok(value(f9, 'w') === 24, '"double the load": the model\'s change is kept', value(f9, 'w'));
+  ok(value(follow(BEAM, BEAM.items, 'Double the load'), 'w') === 24, '"double the load": done by code when the model does not');
+  const ksi = follow(BEAM, BEAM.items, 'Show M_max in kip*ft');
+  ok(lines(ksi).includes('M_max = kip*ft') && lines(ksi).filter(l => /^M_max =/.test(l)).length === 1, '"show X in UNIT" sets the result line\'s unit, by code', lines(ksi));
+  const noRes = follow({ ...BEAM, items: BEAM.items.filter(i => !(i.type === 'result' && i.expr === 'M_max')) }, BEAM.items.filter(i => !(i.type === 'result' && i.expr === 'M_max')), 'show the largest moment in kN*m');
+  ok(lines(noRes).includes('M_max = kN*m'), 'and adds the result line when there is none (found by its label)', lines(noRes));
+  ok(lines(follow(BEAM, BEAM.items, 'show M_max in furlongs')).includes('M_max = kN*m'), 'an unknown unit changes nothing');
+  const vmid = follow(BEAM, [...BEAM.items, I('formula', { name: 'V_mid', expr: 'w*L/2', label: 'end shear' }), I('result', { expr: 'V_mid', unit: 'kN' })], 'Also show the end shear V = wL/2');
+  ok(lines(vmid).includes('V := w*L/2') && lines(vmid).includes('V = kN'), 'a new formula gets the name the message gives it', lines(vmid));
+  ok(lines(follow(BEAM, BEAM.items, 'Use E = 210 GPa')).includes('E := 210 GPa'), '"E = 210 GPa" is a value, not a new formula');
+}
+
 // ---------- units ----------
 {
   ok(B.normalizeUnits('20 ft span, 2 kips/ft, 500 lbs, 72 kph, 30°, 5 feet, kN-m, 1.2 mm4') === '20 ft span, 2 kip/ft, 500 lb, 72 km/hr, 30 deg, 5 ft, kN*m, 1.2 mm^4', 'unit spellings mapped to iCalPad names', B.normalizeUnits('20 ft span, 2 kips/ft, 500 lbs, 72 kph, 30°, 5 feet, kN-m, 1.2 mm4'));
@@ -84,7 +120,6 @@ const res = f => Object.fromEntries(B.results(f).map(r => [r.what, r.value ?? r.
 }
 
 // ---------- follow-ups: the guards ----------
-const follow = (cur, items, msg) => B.finishCorrection(cur, raw(items), msg).form;
 {
   // the model changes a field it was not asked to change: code puts it back
   const f = follow(BEAM, BEAM.items.map(i => i.name === 'w' ? { ...i, value: 99 } : i.name === 'L' ? { ...i, value: 8 } : i), 'Make the span 8 m');
@@ -127,6 +162,57 @@ const follow = (cur, items, msg) => B.finishCorrection(cur, raw(items), msg).for
   ok(B.finishCorrection(BEAM, raw(BEAM.items, 'not_supported'), 'plot the deflection').form.kind === 'not_supported', 'an out-of-scope follow-up');
 }
 
+// ---------- reported by the independent tester (each was reproduced first) ----------
+{
+  const L = f => { const i = f.items.find(i => i.type === 'given' && i.name === 'L'); return i ? `${i.value} ${i.unit}` : '-'; };
+  const W = f => { const i = f.items.find(i => i.type === 'given' && i.name === 'w'); return i ? `${i.value} ${i.unit}` : '-'; };
+  const Eg = f => { const i = f.items.find(i => i.type === 'given' && i.name === 'E'); return i ? `${i.value} ${i.unit}` : '-'; };
+  const withL = (v, u = 'm') => BEAM.items.map(i => i.name === 'L' ? { ...i, value: v, unit: u } : i);
+  ok(L(follow(BEAM, withL(8), 'Increase the span by 2 m')) === '8 m' && L(follow(BEAM, BEAM.items, 'Increase the span by 2 m')) === '8 m', '"increase … by 2 m" adds 2 m (and keeps a right answer)');
+  ok(L(follow(BEAM, BEAM.items, 'Make the span 2 m longer')) === '8 m' && W(follow(BEAM, BEAM.items, 'Reduce the load by 2 kN/m')) === '10 kN/m', '"2 m longer", "reduce … by"');
+  ok(L(follow(BEAM, BEAM.items, 'Make the span 500 mm longer')) === '6.5 m', 'a relative change in other units is converted');
+  ok(L(follow(BEAM, withL(1200, 'mm'), 'Set L to 1,200 mm')) === '1200 mm' && Eg(follow(BEAM, BEAM.items, 'Set E to 200,000 MPa')) === '200000 MPa', 'thousands separators');
+  ok(L(follow(BEAM, BEAM.items, 'Use a 20 mm deflection limit instead')) === '6 m' && L(follow(BEAM, BEAM.items, 'Now also show the stress at 150 mm from the neutral axis')) === '6 m', 'a number meant for something else does not overwrite the only length');
+  ok(L(follow(BEAM, BEAM.items, 'Change the heading to "Beam 2"')) === '6 m', 'quoted words are not inches');
+  const hd = follow(BEAM, BEAM.items, 'Halve the load and double E');
+  ok(W(hd) === '6 kN/m' && Eg(hd) === '400 GPa', 'two verbs, each on its own value');
+  const rl = follow(BEAM, BEAM.items, 'remove L, then set w to 9 kN/m');
+  ok(L(rl) === '-' && W(rl) === '9 kN/m', '"remove" stops at the end of its clause');
+  const ex = follow(BEAM, BEAM.items, 'Get rid of everything except w');
+  ok(W(ex) === '12 kN/m' && L(ex) === '6 m', '"everything except w" is not done by code (and never removes w)');
+  ok(L(follow(BEAM, BEAM.items, 'Change L from 6 m to 7 m')) === '7 m', '"from 6 m to 7 m"');
+  ok(L(follow(BEAM, BEAM.items, 'L should be 20 ft 6 in')) === '246 in', 'feet and inches');
+  const tio = follow(BEAM, BEAM.items, 'Take out I and E');
+  ok(!tio.items.some(i => i.name === 'I' || i.name === 'E'), '"take out I and E" removes both');
+  ok(L(follow(BEAM, withL(8, 'meterz'), 'make L 8 m')) === '8 m', 'the model writes a unit iCalPad does not know: the value from the message is used');
+  const rn = BEAM.items.map(i => i.name === 'L' ? { ...i, name: 'L_span', value: 5 } : i.expr ? { ...i, expr: i.expr.replace(/\bL\b/g, 'L_span') } : i);
+  const rf = follow(BEAM, rn, 'set the span to 5 m and show the largest moment in kip*ft');
+  ok(lines(rf).includes('M_max := w*L^2/8') && lines(rf).filter(l => /<=/.test(l)).length === 1 && L(rf) === '5 m' && lines(rf).includes('M_max = kip*ft'), 'a rename the model made on its own does not leak into formulas or double the check', lines(rf));
+  ok(L(follow(BEAM, BEAM.items, 'rename L to sin')) === '6 m', 'never renamed to a function name');
+  const pi = B.finishFirst(raw([I('given', { name: 'pi', value: 3, unit: '' }), I('given', { name: 'r', value: 2, unit: 'm' }), I('formula', { name: 'A', expr: 'pi*r^2' })]));
+  ok(lines(pi.form).includes('pi_1 := 3') && /function or constant/.test(pi.notes.join(' ')), 'a given named pi is renamed', [lines(pi.form), pi.notes]);
+  const many = B.finishFirst(raw(Array.from({ length: 60 }, (_, k) => I('given', { name: 'a' + k, value: k, unit: 'm' }))));
+  ok(many.form.items.length === 40 && /only the first 40 were used/.test(many.notes.join(' ')), 'more than 40 lines: the reply says only the first 40 were used');
+  const long = B.finishFirst(raw([I('given', { name: 'a', value: 1, unit: 'm' }), I('formula', { name: 'b', expr: 'a + '.repeat(120) + 'a' })]));
+  ok(!long.form.items.some(i => i.name === 'b') && long.dropped.some(d => d.item.name === 'b'), 'a formula too long to keep is left out with a reason, not cut');
+}
+
+// ---------- a variable on the page hides a unit (the start page has m := 1200 kg) ----------
+{
+  const r = B.finishFirst(raw(BEAM.items), { hidden: new Set(['m']) });
+  const src = lines(r.form);
+  ok(src.includes('L := 6000 mm') && src.includes('w := 0.012 kN/mm') && !src.some(l => /(?<![A-Za-z])m(?![A-Za-z])/.test(l.replace(/^[^=]*:=/, '').replace(/\bmm\b/g, ''))), 'lengths are written in mm when m is a variable on the page', src);
+  const regs = [{ id: 'p', type: 'math', src: 'm := 1200 kg' }, ...r.form.items.map((it, k) => ({ id: 'b' + k, ...B.line(it) })).filter(x => x.type === 'math')];
+  const out = Core.evalDoc(regs).results, val = id => (out.get(id) || {}).text;
+  const iM = regs.find(x => x.src === 'M_max = kN*mm'), iD = regs.find(x => x.src === 'delta = mm');
+  ok(iM && val(iM.id) === '54000 kN*mm' && iD && val(iD.id) === '12.66 mm', 'and iCalPad computes the same results below m := 1200 kg', [iM && val(iM.id), iD && val(iD.id)]);
+  ok(/m is a variable on this page/.test(r.notes.join(' ')), 'the reply says why');
+  const g2 = B.finishFirst(raw([I('given', { name: 't', value: 30, unit: 's' }), I('formula', { name: 'd', expr: '2*t*(9.8 m/s^2)' })]), { hidden: new Set(['s']) });
+  ok(lines(g2.form).includes('t := 30 sec') && lines(g2.form).includes('d := 2*t*(9.8 m/sec^2)'), 'units written inside formulas are changed too', lines(g2.form));
+  const fc = B.finishCorrection(BEAM, raw(BEAM.items.map(i => i.name === 'L' ? { ...i, value: 8 } : i)), 'Make the span 8 m', { hidden: new Set(['m']) });
+  ok(lines(fc.form).includes('L := 8000 mm'), 'follow-ups too', lines(fc.form));
+}
+
 // ---------- the change list ----------
 {
   const after = JSON.parse(JSON.stringify(BEAM)); after.items[0].value = 20; after.items.push(I('given', { name: 'P', value: 10, unit: 'kN' })); after.items = after.items.filter(i => i.type !== 'check');
@@ -142,12 +228,16 @@ const follow = (cur, items, msg) => B.finishCorrection(cur, raw(items), msg).for
 // ---------- new request or change ----------
 {
   const t = (s, img = false, f = BEAM) => B.isNewRequest(s, img, f);
-  ok(t('Make a worksheet for the area of a 300 mm by 500 mm rectangle') && t('Build a projectile calculation') && t('Create a table of beam loads'), '"make / build / create a" + noun is new');
+  ok(t('Make a worksheet for the area of a 300 mm by 500 mm rectangle') && t('Build a projectile calculation') && t('Create a heat loss calculation for a wall'), '"make / build / create a" + noun is new');
   ok(!t('Make the load 20 kN') && !t('make it 8 m') && !t('Make a change: L is 7 m') && !t('set w to 20 kN/m'), 'changes stay changes');
   ok(t('anything', true), 'a new picture is a new request');
   ok(t('Make the load 20 kN', false, null), 'with nothing built yet, everything is new');
   ok(t('Solve x^2 - 5x + 6 = 0') && !t('Solve for the deflection delta again'), 'solve: new unless it names what is on the page');
   ok(t('another one with a 10 m span') && t('new worksheet please'), '"another", "new worksheet"');
+  // reported by the independent tester: these are about the worksheet already there
+  for (const m of ['Find the end shear too', 'Calculate the reactions', 'What is the reaction at A?', 'Do a check of the deflection against L/240', 'Make a longer span of 10 m', 'Make a deflection check against L/240'])
+    ok(!t(m), 'a change, not a new worksheet: ' + m);
+  ok(t('Find the area of a circle with r = 5 cm') && t('Make a worksheet for the area of a circle with r = 5 cm'), 'a new problem with its own values, sharing only a word ("area") with a label, is new');
 }
 
 // ---------- reading the worksheet back (hand edits, reload) ----------

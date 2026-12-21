@@ -14,7 +14,7 @@ const Basic = (() => {
 'use strict';
 
 const TYPES = ['heading', 'text', 'given', 'formula', 'result', 'solve', 'check'];
-const MAX_ITEMS = 40;
+const MAX_ITEMS = 40, MAX_EXPR = 400;
 
 /* The form as a JSON Schema. Chrome's Prompt API takes it as responseConstraint, so the answer always parses.
    Every item has every field (a flat object is what small models fill most reliably); unused fields are "" or 0. */
@@ -88,23 +88,33 @@ const SUP = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5
 const SUB = { '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4', '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9' };
 /* Unit names this app knows; a variable with one of these names would hide the unit in later lines. */
 const unitNames = () => new Set(Object.keys(Core.UNITS).concat(['deg']));
+/** Names iCalPad keeps for itself: functions and constants. */
+const RESERVED = n => !!(Core.FN[n] || Core.NF[n] || Core.BIND[n] || ['pi', 'e', 'i', 'inf'].includes(n));
 const isUnit = u => { try { if (!u) return false; Core.unitInfo(u); return true; } catch (e) { return false; } };
 const dims = u => { try { return Core.unitInfo(u).d.join(','); } catch (e) { return null; } };
 
 // ---------- units in the user's message ----------
 /* Spellings people use, mapped to iCalPad's unit names. Applied to the message before the model reads it,
    so the model copies units iCalPad knows; iCalPad converts between units itself, so nothing is converted here. */
+const FOOT = [/(\d)\s*'(?![\w'])/g, '$1 ft'], INCH = [/(\d)\s*"(?!\w)/g, '$1 in'];
 const ALIASES = [
   [/\b(?:kips)\b/g, 'kip'], [/\b(?:lbs|pounds?)\b/g, 'lb'], [/\bkip[- ]?ft\b|\bft[- ]?kips?\b|\bk[- ]ft\b/g, 'kip*ft'], [/\blb[- ]?ft\b|\bft[- ]?lbs?\b/g, 'lbf*ft'],
   [/\bkN[- ·.]?m\b(?!\/|\^)/g, 'kN*m'], [/\bN[- ·]m\b/g, 'N*m'], [/\bmph\b/g, 'mi/hr'], [/\b(?:kph|km\/h|kmh)\b/g, 'km/hr'], [/\bm\/h\b/g, 'm/hr'],
   [/\b(?:secs?|seconds?)\b/g, 's'], [/\b(?:hrs|hours?)\b/g, 'hr'], [/\b(?:mins|minutes?)\b/g, 'min'], [/(\d)\s*°(?![CF])/g, '$1 deg'], [/\bdegrees?\b(?!\s*[CF]\b)/g, 'deg'],
-  [/\b(?:feet|foot)\b/g, 'ft'], [/\binch(?:es)?\b/g, 'in'], [/(\d)\s*'(?![\w'])/g, '$1 ft'], [/(\d)\s*"(?!\w)/g, '$1 in'],
+  [/\b(?:feet|foot)\b/g, 'ft'], [/\binch(?:es)?\b/g, 'in'], FOOT, INCH,
   [/\b(m|mm|cm|in|ft)([234])\b/g, '$1^$2'], [/\b(m|mm|cm|in|ft)([²³⁴])/g, (m, u, s) => u + '^' + SUP[s]], [/\b(m|ft)\/s(?:2|²)\b/g, '$1/s^2'],
   [/\bkN\/m(?:2|²)\b/g, 'kN/m^2'], [/\bN\/mm(?:2|²)\b/g, 'N/mm^2'], [/\bkgs\b/g, 'kg'], [/\btonnes\b/g, 'tonne'],
+  [/(\d)\s*[ΩΩ]/g, '$1 ohm'], [/\bohms\b/g, 'ohm'], [/\b(?:amps|amperes?)\b/g, 'amp'], [/\bvolts?\b/g, 'V'], [/\bwatts?\b/g, 'W'],
 ];
 function normalizeUnits(text) {
   let t = String(text || '');
-  for (const [re, to] of ALIASES) t = t.replace(re, to);
+  // 1,200 and 200,000 are one number each.
+  for (let k = 0; k < 4; k++) t = t.replace(/(\d),(\d{3})(?![\d,])/g, '$1$2');
+  // Quotes around words ("Beam 2") are quotes, not inch and foot marks.
+  const quoted = (t.match(/"/g) || []).length % 2 === 0 && /"[^"\n]*[A-Za-z][^"\n]*"/.test(t);
+  for (const a of ALIASES) { if (quoted && (a === INCH || a === FOOT)) continue; t = t.replace(a[0], a[1]); }
+  // 20 ft 6 in -> 246 in
+  t = t.replace(/(\d+(?:\.\d+)?)\s*ft\s+(\d+(?:\.\d+)?)\s*in\b/g, (m, a, b) => `${fmt(Number(a) * 12 + Number(b), 12)} in`);
   return t;
 }
 /* Numbers with a unit in a message: [{ value, unit, at, end }]. A unit iCalPad does not know is left out (unit ''). */
@@ -131,7 +141,7 @@ function normName(n) {
   return s.slice(0, 40);
 }
 function normUnit(u) {
-  let s = normalizeUnits(str(u)).replace(/·|×/g, '*').replace(/[²³⁴]/g, c => '^' + SUP[c]).replace(/\s*([*\/^])\s*/g, '$1').replace(/\s+/g, '*');
+  let s = normalizeUnits(str(u)).replace(/[ΩΩ]/g, 'ohm').replace(/^A$/, 'amp').replace(/^kA$/, '1000*amp').replace(/·|×/g, '*').replace(/[²³⁴]/g, c => '^' + SUP[c]).replace(/\s*([*\/^])\s*/g, '$1').replace(/\s+/g, '*');
   if (s === '1' || s === '-' || /^none$/i.test(s)) s = '';
   return s;
 }
@@ -143,7 +153,8 @@ function normExpr(e) {
     .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, m => '^' + (m.length > 1 ? '(' + [...m].map(c => SUP[c]).join('') + ')' : SUP[m]))
     .replace(/[₀-₉]+/g, m => '_' + [...m].map(c => SUB[c]).join(''))
     .replace(/[α-ωϑϕΓ-Ω]/g, c => GREEK[c] || c).replace(/\*\*/g, '^');
-  return normalizeUnits(s).replace(/\s+/g, ' ').trim().slice(0, 300);
+  s = normalizeUnits(s).replace(/\s+/g, ' ').trim();
+  return s.length > MAX_EXPR ? s.slice(0, MAX_EXPR) + ' …' : s;   // too long: the parser rejects it, and the reply says so
 }
 /** Parse a model's answer: the JSON object, or null. */
 function parseAnswer(text) {
@@ -156,7 +167,8 @@ function parseAnswer(text) {
 /** A complete, normalized form: every item has every field, of the right type. */
 function complete(o) {
   o = o && typeof o === 'object' ? o : {};
-  const items = (Array.isArray(o.items) ? o.items : []).filter(i => i && typeof i === 'object' && TYPES.includes(i.type)).slice(0, MAX_ITEMS).map(i => {
+  const all = (Array.isArray(o.items) ? o.items : []).filter(i => i && typeof i === 'object' && TYPES.includes(i.type));
+  const items = all.slice(0, MAX_ITEMS).map(i => {
     const it = { type: i.type, name: '', value: 0, unit: '', expr: '', text: '', label: str(i.label).slice(0, 80) };
     if (i.type === 'heading' || i.type === 'text') it.text = str(i.text || i.expr || i.name).slice(0, 300);
     if (i.type === 'given') { it.name = normName(i.name); it.value = typeof i.value === 'number' ? i.value : Number(i.value); it.unit = normUnit(i.unit); if (!Number.isFinite(it.value)) it.value = NaN; }
@@ -166,7 +178,9 @@ function complete(o) {
     if (i.type === 'check') it.expr = normExpr(i.expr);
     return it;
   });
-  return { kind: o.kind === 'not_supported' ? 'not_supported' : 'worksheet', title: str(o.title).slice(0, 120), items };
+  const out = { kind: o.kind === 'not_supported' ? 'not_supported' : 'worksheet', title: str(o.title).slice(0, 120), items };
+  if (all.length > MAX_ITEMS) Object.defineProperty(out, 'cut', { value: all.length - MAX_ITEMS, enumerable: false });
+  return out;
 }
 
 // ---------- items to worksheet lines ----------
@@ -195,8 +209,19 @@ const literalUnits = s => { const out = []; for (const m of String(s).matchAll(N
  * Returns { form, dropped: [{ item, reason }], notes: [] }. Dropped items are listed in the reply, never built.
  */
 function check(form, opts = {}) {
-  const f = clone(form), dropped = [], notes = [], units = unitNames();
+  const f = clone(form), dropped = [], notes = [], units = unitNames(), shadowAll = false, hidden = opts.hidden instanceof Set ? opts.hidden : new Set();
   if (f.kind !== 'worksheet') return { form: f, dropped, notes };
+  if (hidden.size) {
+    const swapped = new Set();
+    const swap = (v, u) => { const r = u && unshadow(u, hidden); if (!r) return null; for (const t of idents(u)) if (hidden.has(t)) swapped.add(t); return { value: Number(fmt(v * r.k, 12)), unit: r.unit }; };
+    for (const it of f.items) {
+      if (it.type === 'given' && it.unit) { const r = swap(it.value, it.unit); if (r) { it.value = r.value; it.unit = r.unit; } }
+      if (it.type === 'result' && it.unit) { const before = it.unit, r = swap(1, it.unit); if (r) it.unit = r.unit; else if (idents(before).some(t => hidden.has(t))) it.unit = ''; }
+      if (it.expr) it.expr = it.expr.replace(/(?<![\w.])(\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*([A-Za-z][A-Za-z0-9]*(?:\s*[*\/]\s*[A-Za-z][A-Za-z0-9]*|\^-?\d+)*)/g, (m, n, u) => { if (!isUnit(u)) return m; const r = swap(Number(n), u); return r ? `${fmt(r.value, 12)} ${r.unit}` : m; });
+    }
+    if (swapped.size) notes.push(`${[...swapped].join(', ')} ${swapped.size === 1 ? 'is a variable' : 'are variables'} on this page, which hides ${swapped.size === 1 ? 'that unit' : 'those units'} in lines below, so the values were written in ${[...swapped].map(t => (ALT_UNIT[t] || []).find(a => !hidden.has(a))).join(', ')}.`);
+  }
+  if (form.cut) notes.push(`Gemini Nano wrote ${form.items.length + form.cut} lines; only the first ${form.items.length} were used.`);
   // Unit symbols used anywhere: a variable with the same name would hide them (m for mass hides meters).
   const usedUnits = new Set();
   for (const it of f.items) { for (const n of idents(it.unit)) usedUnits.add(n); for (const n of literalUnits(it.expr)) if (units.has(n)) usedUnits.add(n); }
@@ -212,9 +237,9 @@ function check(form, opts = {}) {
     }
     if ((it.type === 'given' || it.type === 'formula') && !it.name) { drop('it has no name'); continue; }
     if (it.type === 'given' || it.type === 'formula') {
-      if (units.has(it.name) && usedUnits.has(it.name)) {   // m for a mass where m also means meters, g for gravity where grams appear …
+      if (RESERVED(it.name) || (units.has(it.name) && (usedUnits.has(it.name) || shadowAll))) {   // m for a mass where m also means meters; sin, pi …
         let n = it.name + '_1'; while (names.has(n)) n += '1';
-        ren.set(it.name, n); notes.push(`Renamed ${it.name} to ${n}, because ${it.name} is also a unit used here.`); it.name = n;
+        ren.set(it.name, n); notes.push(`Renamed ${it.name} to ${n}, because ${it.name} is also ${RESERVED(it.name) ? 'a function or constant' : 'a unit used here'}.`); it.name = n;
       }
     }
     for (const [a, b] of ren) { it.expr = renameIn(it.expr, a, b); }
@@ -224,6 +249,12 @@ function check(form, opts = {}) {
       if (names.has(it.name) && names.get(it.name).type === 'formula') { drop(`${it.name} is already computed by a formula`); continue; }
     }
     if (it.type === 'formula' && !it.expr) { drop('it has no formula'); continue; }
+    // Gravity written as a bare number in a formula ("m*h*9.8") gets its unit, or the units do not work out.
+    if (it.type === 'formula' || it.type === 'result' || it.type === 'check') {
+      const before = it.expr;
+      it.expr = it.expr.replace(/(?<![\w.])(9\.8|9\.81|9\.807|9\.8067|9\.80665|32\.2|32\.17|32\.174)(?![\d.])(?!\s*[A-Za-z(])/g, (m, n) => `(${n} ${+n > 20 ? 'ft' : 'm'}/s^2)`);
+      if (it.expr !== before) notes.push(`Gave the gravity value in ${it.name || it.expr} its unit.`);
+    }
     if ((it.type === 'result' || it.type === 'check' || it.type === 'solve') && !it.expr) { drop('it is empty'); continue; }
     if (it.type === 'result' && it.unit && !isUnit(it.unit)) { it.unit = ''; notes.push(`Showed ${it.expr} in iCalPad's own unit (the unit given was not one iCalPad knows).`); }
     if (it.type === 'solve') { if (!/=/.test(it.expr)) it.expr += ' = 0'; if (!it.name) { const free = idents(it.expr).filter(n => !names.has(n) && !units.has(n) && !Core.FN[n] && !Core.NF[n] && n !== 'pi' && n !== 'e'); if (free.length === 1) it.name = free[0]; else { drop('the unknown to solve for is not clear'); continue; } } }
@@ -240,6 +271,8 @@ function check(form, opts = {}) {
     }
     out.push(it);
   }
+  // The same line twice (a check kept by a follow-up and renamed by "rename") is written once.
+  { const seen = new Set(); for (let i = 0; i < out.length; i++) { const it = out[i]; if (it.type === 'given' || it.type === 'formula') continue; const k = key(it); if (seen.has(k)) { out.splice(i--, 1); continue; } seen.add(k); } }
   // A formula whose value is used nowhere and shown nowhere gets a result line, so every final value is visible.
   if (opts.showAll !== false) {
     const shown = new Set(out.filter(i => i.type === 'result').map(i => i.expr.trim()));
@@ -251,6 +284,18 @@ function check(form, opts = {}) {
   }
   f.items = out;
   return { form: f, dropped, notes };
+}
+/* Units a variable on the page hides (the start page has m := 1200 kg, so "6 m" below it is 6 × 1200 kg).
+   Each hidden unit is written with another unit of the same kind instead, and the number is converted exactly. */
+const ALT_UNIT = { m: ['mm', 'cm', 'km'], s: ['sec', 'ms', 'min'], N: ['kN', 'MN'], J: ['kJ', 'MJ'], W: ['kW', 'MW'], V: ['mV', 'kV'], amp: ['mA'], Pa: ['kPa', 'MPa'],
+  kg: ['gm', 'tonne'], ft: ['in', 'yd'], in: ['ft', 'mm'], lb: ['lbm'], hr: ['min', 'sec'], min: ['sec', 'hr'], mm: ['cm', 'm'], cm: ['mm', 'm'], km: ['m'], kN: ['N', 'MN'],
+  MPa: ['kPa', 'GPa'], GPa: ['MPa'], kPa: ['Pa', 'MPa'], kip: ['lbf'], psi: ['ksi'], ksi: ['psi'], deg: ['rad'], rad: ['deg'], ohm: [], Hz: ['rpm'], g: [], K: [], mol: [], cd: [] };
+function unshadow(unit, hidden) {
+  const toks = idents(unit);
+  if (!toks.some(t => hidden.has(t))) return null;
+  let u = unit;
+  for (const t of toks) if (hidden.has(t)) { const alt = (ALT_UNIT[t] || []).find(a => !hidden.has(a)); if (!alt) return null; u = u.replace(new RegExp(`(?<![A-Za-z0-9_])${t}(?![A-Za-z0-9_])`), alt); }
+  try { return { unit: u, k: Core.unitInfo(unit).f / Core.unitInfo(u).f }; } catch (e) { return null; }
 }
 /** Rename a variable in a formula. A unit written after a number ("6 m/s^2") is a unit, not the variable, and stays. */
 function renameIn(expr, a, b) {
@@ -302,21 +347,24 @@ function correctionPrompt(form, request) {
 }
 
 // ---------- is this message a new request, or a change to what was built? ----------
-const CHANGE_NOUNS = /^(change|correction|fix|copy|mistake|note)\b/;
+const CHANGE_NOUNS = /^(change|correction|fix|copy|mistake|note|check|longer|shorter|bigger|smaller|larger|higher|lower|heavier|lighter|wider|narrower|deeper|different)\b/;
+// Words that tie a message to the worksheet already there ("find the end shear too", "check it against L/240").
+const SAME_WORK = /\b(too|also|as well|additionally|in addition|again|instead|this|it|these|those|that|the same|current|existing|above)\b/;
 function isNewRequest(text, hasImage, form) {
   if (hasImage) return true;
   if (!form || !form.items || !form.items.some(i => i.type !== 'raw')) return true;
   const t = str(text).toLowerCase();
   if (/\b(a|another|one more)\s+new\b|\bnew\s+(worksheet|calculation|problem|sheet|page|example)\b|^(another|one more)\b|^(start over|new)\b/.test(t)) return true;
+  const said = form.items.some(i => i.type !== 'raw' && namedIn(text, i));
   const m = t.match(/^(?:please\s+|now\s+|ok(?:ay)?,?\s+)*(make|build|create|write|set up|do|draw up|prepare|give me)\s+(?:me\s+)?(a|an|another|one|the following)\s+([a-z]+)/);
-  if (m) return !CHANGE_NOUNS.test(m[3]);
-  // "Solve …", "Convert …", "What is …" with nothing from the current worksheet in it is a new problem.
-  if (/^(?:please\s+)?(solve|compute|calculate|convert|evaluate|find|what is|what's|how (?:far|long|much|fast|high))\b/.test(t) && !form.items.some(i => mentions(text, i))) return true;
+  if (m) return m[2] === 'another' || (!CHANGE_NOUNS.test(m[3]) && !said && !SAME_WORK.test(t));
+  // "Solve …", "Find …", "What is …": a new problem when it brings its own values and names nothing on the worksheet.
+  // Without values ("calculate the reactions", "find the end shear too") it asks for more of the same worksheet.
+  if (/^(?:please\s+|now\s+)?(solve|compute|calculate|convert|evaluate|find|determine|what is|what's|how (?:far|long|much|fast|high|many))\b/.test(t))
+    return !said && !SAME_WORK.test(t) && numbersIn(normalizeUnits(text)).length > 0;
   return false;
 }
-
-// ---------- follow-ups: code rules on top of the model's answer ----------
-const STOP = new Set('the and with from that this what make value load uses used each for into onto over under about than then also only just very more less into given worksheet'.split(' '));
+const STOP = new Set('the and with from that this what make value uses used each for into onto over under about than then also only just very more less into given worksheet'.split(' '));
 const labelWords = it => (it.label || '').toLowerCase().split(/[^a-z]+/).filter(w => w.length >= 4 && !STOP.has(w));
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Does the message talk about this item (its name, or a word of its label)? */
@@ -331,12 +379,19 @@ function mentions(text, it) {
       if (v.length > 1) return true;
       // A one-letter name counts only where it reads as a symbol ("L to 8 m", "w = 20", "make h 3 m"), not as the word "a".
       const after = t.slice(mm.index + 1), before = t.slice(0, mm.index);
-      if (/^\s*(=|:=|\bto\b|\bis\b|\bof\b|\bfrom\b|\bat\b|\bas\b|-?\d|$|[,.;)])/.test(after) || /\b(make|set|change|use|increase|decrease|reduce|raise|double|halve|remove|delete|drop|rename|show|the)\s+$/i.test(before)) return true;
+      if (/^\s*(=|:=|\bto\b|\bis\b|\bof\b|\bfrom\b|\bat\b|\bas\b|\band\b|\bor\b|\bby\b|\bshould\b|\bmust\b|\bneeds?\b|\bbecomes?\b|\bequals?\b|-?\d|$|[,.;)])/.test(after) || /(\b(make|set|change|use|increase|decrease|reduce|raise|double|halve|triple|remove|delete|drop|rename|show|the|out|of|and)|,)\s+$/i.test(before)) return true;
     }
   }
   if (it.type === 'result' || it.type === 'check' || it.type === 'solve') { if (idents(it.expr).some(n => n.length > 1 && new RegExp(`(?<![A-Za-z0-9_])${esc(n)}(?![A-Za-z0-9_])`).test(t))) return true; }
   const words = labelWords(it), low = t.toLowerCase();
   return words.some(w => new RegExp(`\\b${esc(w)}s?\\b`).test(low));
+}
+/** A stronger test, for telling a new problem from a change: the item's name, or the main noun of its label
+ *  ("span", "load", "moment" of "second moment of area"), not just any word of the label. */
+function namedIn(text, it) {
+  if (it.name && mentions(text, { type: it.type, name: it.name, expr: '', label: '' })) return true;
+  const words = (it.label || '').toLowerCase().split(/\s+of\s+/)[0].split(/[^a-z]+/).filter(Boolean), head = words[words.length - 1];
+  return !!head && head.length >= 4 && !STOP.has(head) && new RegExp(`\\b${esc(head)}s?\\b`).test(String(text).toLowerCase());
 }
 /** Where in the message an item is named: the index of the first mention, or -1. */
 function mentionAt(text, it) {
@@ -346,6 +401,7 @@ function mentionAt(text, it) {
   for (const w of labelWords(it)) { const m = new RegExp(`\\b${esc(w)}s?\\b`).exec(low); if (m) take(m.index); }
   return best;
 }
+const BARE_CHANGE = /^\s*(?:(?:please|ok(?:ay)?|now|then|and|so)\s*,?\s*)*(?:(?:make|set|change|use|update|try|put)\s+)?(?:(?:it|that|this|them)\s+)?(?:(?:to|as|at|=)\s+)?\s*(?:instead|please|then|now)?\s*[.!]?\s*$/i;
 const CHANGE_ASK = /^\s*-?\d[\d.]*\s*[A-Za-z][\w*\/^]*\s*[.!]?\s*$|\b(make|set|change|use|update|increase|decrease|reduce|raise|lower|try|instead|should be|is now|now|to|becomes?)\b/i;
 const ADD_WORDS = /\b(add|also|include|plus|and the|find|compute|calculate|show|check|what is|what's|solve|how)\b/i;
 const REMOVE_RE = /\b(remove|delete|drop|take out|get rid of|without)\b/i;
@@ -356,7 +412,19 @@ const REMOVE_RE = /\b(remove|delete|drop|take out|get rid of|without)\b/i;
  */
 function guard(current, next, request) {
   const t = String(request);
-  const cur = current.items.filter(i => i.type !== 'raw'), nx = next.items;
+  const cur = current.items.filter(i => i.type !== 'raw');
+  let nx = next.items;
+  // The model renamed a value on its own (L -> L_span, everywhere): put the old name back in every line first, so
+  // formulas, results and checks still match the page. "rename … to …" in the message is applied later, by code.
+  {
+    const curNames = new Set(cur.map(i => i.name).filter(Boolean)), back = new Map();
+    for (const c of cur.filter(i => (i.type === 'given' || i.type === 'formula') && !nx.some(n => n.name === i.name))) {
+      const cands = nx.filter(x => x.type === c.type && x.name && !curNames.has(x.name) && !back.has(x.name) &&
+        ((c.label && x.label && x.label.toLowerCase() === c.label.toLowerCase()) || (c.type === 'formula' && x.expr && x.expr.replace(/\s+/g, '') === c.expr.replace(/\s+/g, ''))));
+      if (cands.length === 1) back.set(cands[0].name, c.name);
+    }
+    if (back.size) nx = nx.map(i => { const o = clone(i); if (back.has(o.name)) o.name = back.get(o.name); for (const [a, b] of back) o.expr = renameIn(o.expr, a, b); return o; });
+  }
   const byKey = new Map(nx.map(i => [key(i), i])), byName = new Map(nx.filter(i => i.name && (i.type === 'given' || i.type === 'formula')).map(i => [i.name, i]));
   const removing = REMOVE_RE.test(t);
   // Items the model renamed on its own: a new name standing where a current one went missing, with the same label or unit.
@@ -379,6 +447,8 @@ function guard(current, next, request) {
       const zeroAsked = new RegExp(`(?<![\\d.])0(?![\\d.])|\\bzero\\b`).test(t);
       if (!(Number.isFinite(m.value)) || (m.value === 0 && c.value !== 0 && !zeroAsked)) m.value = c.value;
       if (!m.unit && c.unit) m.unit = c.unit;
+      // A unit iCalPad does not know ("meterz"): keep the value as it was; a value with a unit in the message is applied later.
+      if (m.unit && !isUnit(m.unit)) { m.value = c.value; m.unit = c.unit; }
       if (m.type !== 'given') { out.push(clone(c)); continue; }
     }
     if (c.type === 'formula' && (!m.expr || m.type !== 'formula')) m.expr = c.expr;
@@ -412,11 +482,12 @@ function applyPhrases(current, form, request) {
   const rn = t.match(/\brename\s+([A-Za-z_][A-Za-z0-9_']*)\s+(?:to|as|into)\s+([A-Za-z_][A-Za-z0-9_']*)/i);
   if (rn) {
     const a = rn[1], b = normName(rn[2]), it = f.items.find(i => i.name === a && (i.type === 'given' || i.type === 'formula'));
-    if (it && b && !f.items.some(i => i.name === b)) { for (const i of f.items) { if (i.name === a) i.name = b; i.expr = renameIn(i.expr, a, b); } }
+    if (it && b && (RESERVED(b) || unitNames().has(b))) notes.push(`${b} is a function, constant or unit in iCalPad, so ${a} was not renamed.`);
+    else if (it && b && !f.items.some(i => i.name === b)) { for (const i of f.items) { if (i.name === a) i.name = b; i.expr = renameIn(i.expr, a, b); } }
   }
   // remove / delete X (and the lines that only showed X)
-  const rm = t.match(/\b(?:remove|delete|drop|take out|get rid of)\s+(?:the\s+)?(.+)$/i);
-  if (rm) {
+  const rm = t.match(/\b(?:remove|delete|drop|take out|get rid of)\s+(?:the\s+)?(.+?)(?=\s*(?:[,.;]|\bthen\b|\band (?:then |also )?(?:set|make|change|use|show|add|double|halve|rename)\b|$))/i);
+  if (rm && !/\b(except|other than|all but|everything|all the)\b/i.test(rm[1])) {
     const what = rm[1];
     // "the deflection check", "the result for M": only lines of that kind go; the quantity itself stays.
     const only = /\bchecks?\b/i.test(what) ? 'check' : /\b(results?|lines? showing|display)\b/i.test(what) ? 'result' : /\b(solve|solution)\b/i.test(what) ? 'solve' : null;
@@ -432,7 +503,15 @@ function applyPhrases(current, form, request) {
   // Explicit values: a number (with or without a unit) next to a name or a label word.
   const givens = f.items.filter(i => i.type === 'given');
   const pairs = numbersIn(t), used = new Set();
+  const cur = n => current.items.find(i => i.type === 'given' && i.name === n);
   for (const p of pairs) {
+    const before = t.slice(Math.max(0, p.at - 40), p.at), after = t.slice(p.end, p.end + 24);
+    if (/\bfrom\s*$/i.test(before)) continue;                               // "from 6 m to 7 m": the old value
+    // "increase the span by 2 m", "2 m longer", "reduce the load by 2 kN/m": a change relative to the current value.
+    const up = /\b(increase|raise|add|extend|lengthen|widen|deepen)\b[^.;,]*\bby\s*$/i.test(before) || /^\s*(longer|more|higher|larger|bigger|wider|deeper|heavier|extra)\b/i.test(after);
+    const down = /\b(decrease|reduce|lower|shorten|cut|subtract|narrow)\b[^.;,]*\bby\s*$/i.test(before) || /^\s*(shorter|less|lower|smaller|narrower|lighter)\b/i.test(after);
+    const relative = up || down || /\bby\s*$/i.test(before);
+
     let target = null, bestD = Infinity;
     for (const g of givens) {
       if (used.has(g)) continue;
@@ -444,37 +523,64 @@ function applyPhrases(current, form, request) {
       const d = at < p.at ? p.at - at : (at - p.end) + 0.5;                   // "w to 25 kN/m" (name first) is preferred over "25 kN/m w"
       if (d < bestD) { bestD = d; target = g; }
     }
-    // No name next to it: the only value of that kind ("make it 8 m" with one length), but only in a message that asks for a change.
-    if (!target && p.unit && CHANGE_ASK.test(t)) { const same = givens.filter(g => !used.has(g) && g.unit && dims(g.unit) === dims(p.unit)); if (same.length === 1 && !pairs.some(q => q !== p && q.unit && dims(q.unit) === dims(p.unit))) target = same[0]; }
+    // No name next to it: the only value of that kind, but only when the message is nothing but that change
+    // ("make it 8 m", "change it to 8 m", "8 m"): "use a 20 mm deflection limit" names something else.
+    if (!target && p.unit && BARE_CHANGE.test(t.slice(0, p.at) + ' ' + t.slice(p.end))) { const same = givens.filter(g => !used.has(g) && g.unit && dims(g.unit) === dims(p.unit)); if (same.length === 1 && !pairs.some(q => q !== p && q.unit && dims(q.unit) === dims(p.unit))) target = same[0]; }
     if (!target) continue;
     // A number that only multiplies ("double", "times 2") or names a count is not a new value.
     if (/\b(times|twice|double|half|percent|%)\b/i.test(t.slice(Math.max(0, p.at - 12), p.end + 10))) continue;
+    if (relative) {
+      const c = cur(target.name); if (!c) continue;
+      if (!(up || down)) continue;                                           // "by" alone: not clear which way, leave it to the model
+      let delta = p.value;
+      if (p.unit && c.unit) { try { delta = p.value * Core.unitInfo(p.unit).f / Core.unitInfo(c.unit).f; } catch (e) { continue; } }
+      else if (p.unit && !c.unit) continue;
+      target.value = Number(fmt(c.value + (up ? delta : -delta), 12)); target.unit = c.unit; used.add(target); continue;
+    }
     target.value = p.value; if (p.unit) target.unit = p.unit; used.add(target);
   }
+  // "show sigma in ksi", "give the range in ft": the result line of that quantity in that unit.
+  const sh = t.match(/\b(?:show|give|express|display|report|convert|put|want)\b\s+(?:me\s+)?(?:the\s+)?(.+?)\s+(?:in|to)\s+([A-Za-z][\w*\/^]*)\s*[.!]?\s*$/i);
+  if (sh && isUnit(normUnit(sh[2]))) {
+    const u = normUnit(sh[2]), what = f.items.find(i => i.type === 'formula' && mentions(sh[1], i)) || f.items.find(i => i.type === 'given' && mentions(sh[1], i));
+    if (what) {
+      const rs = f.items.filter(i => i.type === 'result' && i.expr.trim() === what.name);
+      if (rs.length) for (const r of rs) r.unit = u;
+      else f.items.splice(f.items.indexOf(what) + 1, 0, { type: 'result', name: '', value: 0, unit: u, expr: what.name, text: '', label: '' });
+    }
+  }
+  // "Also show the end shear V = wL/2": the new formula gets the name the message gives it.
+  const named = t.match(/\b([A-Za-z][A-Za-z0-9_]*)\s*(?::=|=)\s*(?![-\d.\s]+(?:[A-Za-z]+[\w*\/^]*)?\s*(?:[,.;]|and\b|$))([^,;]+)/);
+  if (named && !f.items.some(i => i.name === named[1])) {
+    const added = f.items.filter(i => i.type === 'formula' && !current.items.some(c => c.name === i.name));
+    if (added.length === 1) { const old = added[0].name; for (const i of f.items) { if (i.name === old) i.name = named[1]; i.expr = renameIn(i.expr, old, named[1]); } }
+  }
   // "double" / "halve" a named value
-  const dbl = t.match(/\b(double|halve)\s+(?:the\s+)?(.+?)(?:[.,;]|$)/i);
-  if (dbl) for (const g of givens) if (!used.has(g) && mentions(dbl[2], g)) { const k = /double/i.test(dbl[1]) ? 2 : 0.5; const c = current.items.find(i => i.type === 'given' && i.name === g.name); if (c) g.value = c.value * k; }
+  for (const m of t.matchAll(/\b(double|halve|triple)\s+(?:the\s+)?(.+?)(?=[.,;]|\b(?:and|then)\b|$)/gi)) {
+    const k = /double/i.test(m[1]) ? 2 : /triple/i.test(m[1]) ? 3 : 0.5;
+    for (const g of givens) if (!used.has(g) && mentions(m[2], g)) { const c = cur(g.name); if (c) { g.value = Number(fmt(c.value * k, 12)); g.unit = c.unit; used.add(g); } }
+  }
   return { form: f, notes };
 }
 
 /** The finished follow-up: the model's raw answer, completed, checked, guarded and with the message's own values applied. */
-function finishCorrection(current, raw, request) {
+function finishCorrection(current, raw, request, opts = {}) {
   const o = parseAnswer(raw);
   if (!o) return null;
   const c = complete(o);
   if (c.kind === 'not_supported' && !/\b(add|change|set|make|remove|rename|show)\b/i.test(request)) return { form: c, dropped: [], notes: [] };
   const g = guard(current, { ...c, kind: 'worksheet' }, request);
   const p = applyPhrases(current, g, request);
-  const k = check(p.form, { showAll: false });
+  const k = check(p.form, { showAll: false, hidden: opts.hidden });
   return { form: k.form, dropped: k.dropped, notes: [...p.notes, ...k.notes] };
 }
 /** A first request: the model's raw answer, completed and checked. */
-function finishFirst(raw) {
+function finishFirst(raw, opts = {}) {
   const o = parseAnswer(raw);
   if (!o) return null;
   const c = complete(o);
   if (c.kind === 'not_supported') return { form: c, dropped: [], notes: [] };
-  return check(c);
+  return check(c, { hidden: opts.hidden });
 }
 
 /** Requests the basic mode does not try, whatever the model says (it sometimes "builds" them anyway). */
@@ -489,7 +595,7 @@ const prettyUnit = u => String(u || '').replace(/\^2/g, '²').replace(/\^3/g, '�
 const SUPS = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '-': '⁻' };
 /** A number or result as people write it: 8e7 → 8×10⁷, kN*m → kN·m, mm^4 → mm⁴. For the reply only; the page keeps iCalPad syntax. */
 const pretty = s => prettyUnit(String(s).replace(/(\d)e([+-]?)(\d+)/g, (m, d, sg, e) => `${d}×10${[...(sg === '-' ? '-' : '') + e].map(c => SUPS[c]).join('')}`));
-const showGiven = g => pretty(`${fmt(g.value)}${g.unit ? ' ' + g.unit : ''}`);
+const showGiven = g => pretty(`${fmt(g.value, 12)}${g.unit ? ' ' + g.unit : ''}`);
 /**
  * Rows of the table under a basic-mode reply: what the model read (from the message or the picture) and what was
  * assumed (a value the message does not contain). request: the user's text; picture: whether an image was sent.

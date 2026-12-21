@@ -92,7 +92,27 @@ const HELD_A_FOLLOW = [
   { id: 'AF7 make it 10 cm', start: 'CIRCLE', msg: 'Make it 10 cm', givens: { r: [10, 'cm'] }, formulas: ['A', 'C'] },
   { id: 'AF8 halve the span', start: 'BEAM', msg: 'Halve the span', givens: { ...B, L: [3, 'm'] }, formulas: BF, checks: 1 },
 ];
-const HELD_B_FIRST = [], HELD_B_FOLLOW = [];
+// Written after the rules were tuned on DEV (round 2), before HELD_B was ever run.
+const HELD_B_FIRST = [
+  { id: 'B1 bar elongation', text: 'A 3 m long steel bar (E = 200 GPa) with a 100 mm^2 cross-section carries 15 kN. How much does it stretch?', expect: [v(2.25, 'mm')] },
+  { id: 'B2 hoop stress', text: 'What is the hoop stress in a pipe with internal pressure 2 MPa, diameter 500 mm and wall thickness 10 mm? Use p d / (2 t).', expect: [v(50, 'MPa')] },
+  { id: 'B3 pump power', text: 'A pump lifts water 25 m at 0.02 m^3/s. Find the power, rho g Q H, with rho = 1000 kg/m^3.', expect: [v(4905, 'W')] },
+  { id: 'B4 natural frequency', text: 'Find the natural frequency sqrt(k/m)/(2 pi) of a mass of 10 kg on a spring with k = 4000 N/m.', expect: [v(3.18310, 'Hz')] },
+  { id: 'B5 mph to m/s', text: 'Convert 60 mph to m/s.', expect: [v(26.8224, 'm/s')] },
+  { id: 'B6 quadratic', text: 'Solve 3x^2 - 12 = 0.', roots: [2, -2], expect: [] },
+  { id: 'B7 section modulus', text: 'Section modulus of a 150 mm by 300 mm rectangle, b h^2 / 6.', expect: [v(2.25e6, 'mm^3')] },
+  { id: 'B8 translate (out of scope)', text: 'Translate this worksheet into French.', expect: 'not_supported' },
+];
+const HELD_B_FOLLOW = [
+  { id: 'BF1 w to 18', start: 'BEAM', msg: 'Change w to 18 kN/m', givens: { ...B, w: [18, 'kN/m'] }, formulas: BF, checks: 1 },
+  { id: 'BF2 7.5 m long', start: 'BEAM', msg: 'Make the beam 7.5 m long', givens: { ...B, L: [7.5, 'm'] }, formulas: BF, checks: 1 },
+  { id: 'BF3 E should be 205', start: 'BEAM', msg: 'E should be 205 GPa', givens: { ...B, E: [205, 'GPa'] }, formulas: BF, checks: 1 },
+  { id: 'BF4 speed up by 5', start: 'PROJ', msg: 'Increase the launch speed by 5 m/s', givens: { ...P, v0: [25, 'm/s'] }, formulas: PF },
+  { id: 'BF5 remove the height', start: 'PROJ', msg: 'Remove the maximum height', givens: P, formulas: ['R'] },
+  { id: 'BF6 0.75 in diameter', start: 'ROD', msg: 'Make the diameter 0.75 in', givens: { ...R, d: [0.75, 'in'] }, formulas: RF },
+  { id: 'BF7 area in mm^2', start: 'CIRCLE', msg: 'Show the area in mm^2', givens: { r: [5, 'cm'] }, formulas: ['A', 'C'], result: ['A', 'mm^2'] },
+  { id: 'BF8 triple the load', start: 'ROD', msg: 'Triple the load', givens: { ...R, P: [150, 'kN'] }, formulas: RF },
+];
 const SETS = { dev: { first: DEV_FIRST, follow: DEV_FOLLOW }, heldA: { first: HELD_A_FIRST, follow: HELD_A_FOLLOW }, heldB: { first: HELD_B_FIRST, follow: HELD_B_FOLLOW } };
 const out = { START, SETS, I };
 if (typeof module !== 'undefined') module.exports = out; else root.EvalCases = out;

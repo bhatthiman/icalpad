@@ -404,7 +404,10 @@ a { color: var(--pen); }
 .bm-t { border-collapse: collapse; font-size: 13px; min-width: 100%; }
 .bm-t th, .bm-t td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--rule2); vertical-align: top; }
 .bm-t th { font-weight: 600; color: var(--ink2); font-size: 12px; border-bottom-color: var(--rule); }
-.bm-t td:nth-child(2) { font-family: var(--math); white-space: nowrap; }
+.bm-t td:nth-child(2) { font-family: var(--math); }
+.bm-t td:first-child { min-width: 72px; }
+.bm-t th { white-space: nowrap; }
+.bm-t code { white-space: normal; overflow-wrap: anywhere; }
 .bm-t code { font-family: var(--math); font-size: 13px; background: none; padding: 0; }
 .bm-n { font-family: var(--math); font-weight: 600; color: var(--ink); }
 .bm-lb { display: block; font-size: 11.5px; color: var(--ink3); }

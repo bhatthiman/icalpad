@@ -57,9 +57,10 @@ function standIn(avail) {
     },
   };
   w.LanguageModel = {
-    availability: async (o) => { w.__nano.options = o; return w.__nano.availability; },
+    availability: async (o) => { w.__nano.options = o; w.__nano.checks = (w.__nano.checks || 0) + 1; if (w.__nano.availThrow) throw new Error('availability failed (stand-in)'); return w.__nano.availability; },
     create: async (o) => {
-      w.__nano.creates++; w.__nano.system = (o.initialPrompts && o.initialPrompts[0] && o.initialPrompts[0].content) || '';
+      w.__nano.creates++;
+      if (w.__nano.createHang) await new Promise(r => { w.__nano.release = r; }); w.__nano.system = (o.initialPrompts && o.initialPrompts[0] && o.initialPrompts[0].content) || '';
       w.__nano.createOptions = { expectedInputs: o.expectedInputs, expectedOutputs: o.expectedOutputs };
       if (w.__nano.availability === 'downloadable') {
         const t = new EventTarget(); if (o.monitor) o.monitor(t);
@@ -318,6 +319,99 @@ function standIn(avail) {
     await p.screenshot({ path: '/tmp/nano-light.png' });
     await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(200);
     await p.screenshot({ path: '/tmp/nano-dark.png' });
+    await ctx.close();
+  }
+  // ---------- problems found by the independent tester, each fixed and checked here ----------
+  {
+    const { p, ctx, errs } = await open('available');
+    await chooseNano(p); await p.click('#ai-nback');
+    // the start page defines m := 1200 kg, which hides the unit m in the lines below it
+    ok(await p.evaluate(() => window.iCalPad.state.doc.regions.some(r => r.src === 'm := 1200 kg')), 'the start page has m := 1200 kg');
+    await say(p, 'Simply supported beam: w = 12 kN/m, span L = 6 m, E = 200 GPa. Find M_max and the deflection, and check it against L/360.'); await idle(p);
+    let bot = await lastBot(p), r = await regions(p);
+    ok(r.some(x => x.ag && x.src === 'L := 6000 mm') && !r.some(x => x.ag && x.err) && /M_max\s+54000 kN·mm/.test(bot.text) && /delta\s+12\.656[23] mm/.test(bot.text) && /m is a variable on this page/.test(bot.text), 'on the start page (m := 1200 kg) the results are right, in mm, and the reply says why', [bot.text.slice(0, 900), r.filter(x => x.ag && x.err)]);
+    // the user's own lines are never hidden under the assistant's lines after a follow-up
+    await p.evaluate(() => { const C = window.iCalPad.cmd, g = window.iCalPad.state.doc.regions.filter(r => r.ag); const L = g.find(r => /^L := /.test(r.src)); C.add({ type: 'math', src: 'my_own := 42' }, L.id); C.add({ type: 'math', src: 'below_1 := 7' }, g[g.length - 1].id); });
+    await say(p, 'Also show the end shear V = wL/2'); await idle(p);
+    const boxes = await p.evaluate(() => [...document.querySelectorAll('#rgs > *')].map(e => { const b = e.getBoundingClientRect(); return { t: b.top, b: b.bottom, l: b.left, r: b.right, txt: e.textContent.slice(0, 20) }; }).filter(b => b.b > b.t));
+    const overlap = []; for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) { const a = boxes[i], c = boxes[j]; if (a.l < c.r && c.l < a.r && a.t < c.b - 2 && c.t < a.b - 2) overlap.push([a.txt, c.txt]); }
+    ok(overlap.length === 0, 'after a follow-up no block lies on top of another (your own lines are moved below)', overlap);
+    ok((await regions(p)).some(x => x.src === 'my_own := 42') && (await regions(p)).some(x => x.src === 'below_1 := 7'), 'and your own lines are still there');
+    // the page's Redo is not offered with a stale state right after a reply
+    ok(await p.isDisabled('#b-redo'), 'Redo is off right after a reply (the reply is already one undo step)');
+    // page Undo takes the reply back; "Undo AI changes" then does not bring lines back
+    await p.click('#b-undo'); await p.waitForTimeout(150); await p.click('#b-undo'); await p.waitForTimeout(150);
+    const afterPageUndo = (await regions(p)).filter(x => x.ag).length;
+    await p.evaluate(() => [...document.querySelectorAll('.am.bot [data-undo]')].filter(b => !b.hidden && !b.disabled).pop().click()); await p.waitForTimeout(200);
+    ok((await regions(p)).filter(x => x.ag).length === afterPageUndo, '"Undo AI changes" after the page\'s own Undo adds nothing back', [afterPageUndo, (await regions(p)).filter(x => x.ag).length]);
+    await p.click('#b-redo'); await p.waitForTimeout(150); await p.click('#b-redo'); await p.waitForTimeout(150);
+    // undo after a hand edit says the edit is undone too
+    await p.click('[data-a="new"]');
+    await p.evaluate(() => { const S = window.iCalPad.state; S.doc.regions.slice().forEach(r => window.iCalPad.cmd.remove(r.id)); });
+    await say(p, 'Make a worksheet for the area of a circle with r = 5 cm'); await idle(p);
+    await p.evaluate(() => { const rg = window.iCalPad.state.doc.regions.find(r => r.src === 'r := 5 cm'); window.iCalPad.cmd.edit(rg.id, { src: 'r := 7 cm' }); });
+    await p.click('.am.bot:last-child [data-undo]'); await p.waitForTimeout(150);
+    ok((await p.textContent('.toast')).includes('the edit you made to those lines afterwards. Ctrl+Z brings it back'), 'undoing a reply after editing its lines says so');
+    // edit the values: a unit of another kind is refused
+    await say(p, 'Make a worksheet for the area of a circle with r = 5 cm'); await idle(p);
+    await p.click('.am.bot:last-child .bm-edit'); await p.fill('.bm-ed input[aria-label="Unit of r"]', 'kg'); await p.click('.bm-ed button:has-text("Rebuild")'); await p.waitForTimeout(100);
+    ok((await p.textContent('.bm-ed .aip-warn')).includes('kg is not the same kind of unit as cm'), 'edit the values: a unit of another kind is refused');
+    await p.click('.bm-ed button:has-text("Cancel")');
+    // a PDF waiting in Claude mode is removed when switching to Gemini Nano
+    await p.click('[data-a="settings"]'); await p.selectOption('#ai-engine', 'claude'); await p.waitForTimeout(100);
+    await p.setInputFiles('.aip input[type=file]', { name: 'page.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj<</Type /Page>>endobj\n%%EOF') });
+    await p.waitForTimeout(150);
+    ok(await p.$('.aip-chip'), 'a PDF can wait to be sent to Claude');
+    ok(await p.isVisible('#ai-engine'), 'Claude without a key keeps the settings open');
+    await p.selectOption('#ai-engine', 'nano'); await p.waitForTimeout(150);
+    ok(!(await p.$('.aip-chip')) && (await p.textContent('.toast')).includes('PDF waiting to be sent was removed'), 'switching to Gemini Nano removes it, and says so');
+    ok(errs.length === 0, 'no page errors (fixes)', errs);
+    await ctx.close();
+  }
+  {
+    // reload, then a hand edit that cannot be read: the line stays as written
+    const { p, ctx } = await open('available');
+    await chooseNano(p); await p.click('#ai-nback');
+    await p.evaluate(() => { const S = window.iCalPad.state; S.doc.regions.slice().forEach(r => window.iCalPad.cmd.remove(r.id)); });
+    await say(p, 'Simply supported beam: w = 12 kN/m, span L = 6 m, E = 200 GPa. Find M_max and the deflection, and check it against L/360.'); await idle(p);
+    await p.reload(); await p.waitForTimeout(500); await p.click('#b-ai'); await p.waitForTimeout(150);
+    await p.evaluate(() => { const rg = window.iCalPad.state.doc.regions.find(r => r.src === 'E := 200 GPa'); window.iCalPad.cmd.edit(rg.id, { src: 'E := 210 GPa +* (' }); });
+    await say(p, 'set w to 30 kN/m'); await idle(p);
+    const r = await regions(p), bot = await lastBot(p);
+    ok(r.some(x => x.src === 'E := 210 GPa +* (') && /left on the page as you wrote it/.test(bot.text) && r.some(x => x.src === 'w := 30 kN/m'), 'after a reload, a hand edit that cannot be read stays as written, and the reply says so', [bot.text.slice(0, 400), r.map(x => x.src)]);
+    await ctx.close();
+  }
+  {
+    // availability() fails: Try again asks again, and never starts the download
+    const { p, ctx } = await open('downloadable');
+    await p.evaluate(() => { window.__nano.availThrow = true; });
+    await chooseNano(p);
+    ok((await p.textContent('.aip-setup')).includes('Chrome could not say whether Gemini Nano can run here'), 'a failed check says so');
+    await p.evaluate(() => { window.__nano.availThrow = false; });
+    await p.click('.aip-setup button:has-text("Try again")'); await p.waitForTimeout(300);
+    ok((await nano(p)).creates === 0 && await p.isVisible('button:has-text("Download Gemini Nano (about 4 GB)")'), 'Try again after a failed check asks again and offers the Download button; nothing is downloaded');
+    await ctx.close();
+  }
+  {
+    // a download Chrome started elsewhere: no made-up percentage, and the card updates when it is done
+    const { p, ctx } = await open('downloading');
+    await chooseNano(p); await p.click('#ai-nback');
+    ok((await p.textContent('.aip-ready')).includes('Chrome is downloading Gemini Nano…') && !/\d+%/.test(await p.textContent('.aip-ready')), 'a download started elsewhere shows no made-up percentage');
+    await p.evaluate(() => { window.__nano.availability = 'available'; });
+    await p.fill('.aip textarea', 'Make a worksheet for the area of a circle with r = 5 cm'); await p.press('.aip textarea', 'Enter'); await idle(p);
+    ok((await regions(p)).some(x => x.src === 'r := 5 cm'), 'when Chrome has finished, the first Send works (it asks Chrome again)');
+    await ctx.close();
+  }
+  {
+    // Chrome never starts the model: Stop ends the wait, and the next request tries again
+    const { p, ctx } = await open('available');
+    await p.evaluate(() => { window.__nano.createHang = true; });
+    await chooseNano(p); await p.click('#ai-nback');
+    await p.fill('.aip textarea', 'Make a worksheet for the area of a circle with r = 5 cm'); await p.press('.aip textarea', 'Enter');
+    await p.waitForTimeout(800); await p.click('.aip [data-a="stop"]'); await idle(p);
+    await p.evaluate(() => { window.__nano.createHang = false; });
+    await say(p, 'Make a worksheet for the area of a circle with r = 5 cm'); await idle(p);
+    ok((await regions(p)).some(x => x.src === 'r := 5 cm') && (await nano(p)).creates === 2, 'after Stop on a start that hangs, the next request starts the model again', (await nano(p)).creates);
     await ctx.close();
   }
   ok(anthropic.length === 0, 'nothing was sent to Anthropic with Gemini Nano', anthropic);

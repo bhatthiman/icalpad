@@ -415,7 +415,10 @@ a { color: var(--pen); }
 .bm-t { border-collapse: collapse; font-size: 13px; min-width: 100%; }
 .bm-t th, .bm-t td { text-align: left; padding: 3px 8px 3px 0; border-bottom: 1px solid var(--rule2); vertical-align: top; }
 .bm-t th { font-weight: 600; color: var(--ink2); font-size: 12px; border-bottom-color: var(--rule); }
-.bm-t td:nth-child(2) { font-family: var(--math); white-space: nowrap; }
+.bm-t td:nth-child(2) { font-family: var(--math); }
+.bm-t td:first-child { min-width: 72px; }
+.bm-t th { white-space: nowrap; }
+.bm-t code { white-space: normal; overflow-wrap: anywhere; }
 .bm-t code { font-family: var(--math); font-size: 13px; background: none; padding: 0; }
 .bm-n { font-family: var(--math); font-weight: 600; color: var(--ink); }
 .bm-lb { display: block; font-size: 11.5px; color: var(--ink3); }
@@ -3423,7 +3426,7 @@ const IC = {
   erase: '<path d="M8 20h11"/><path d="M5.6 14.4 13.9 6a2 2 0 0 1 2.8 0l2.3 2.3a2 2 0 0 1 0 2.8L10.8 19.3a2 2 0 0 1-1.4.6H8.2a2 2 0 0 1-1.4-.6l-1.2-1.2a2.6 2.6 0 0 1 0-3.7z"/><path d="M9.6 10.4l5 5"/>', arrow: '<path d="M5 19 19 5M10 5h9v9"/>', label: '<path d="M5 6h14M12 6v13M9 19h6"/>',
 };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
-const APP_VERSION = "1.1.3";
+const APP_VERSION = "1.2.0";
 const LS = {
   get(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
@@ -4562,7 +4565,19 @@ const Cmd = {
   evaluate() { recalc(); return S.results; },
   addImage(src) { const key = 'i' + nid(); S.doc.images[key] = src; return key; },
   begin() { if (!batchDepth) commit(); batchDepth++; },
-  end() { batchDepth = Math.max(0, batchDepth - 1); if (!batchDepth && batchDirty) { batchDirty = false; commit(); } if (!batchDepth) flush(); },   // an assistant's change is saved at once
+  end() { batchDepth = Math.max(0, batchDepth - 1); if (!batchDepth) { batchDirty = false; commit(); flush(); } },   // an assistant's change is one undo step at once, and saved at once
+  /* Lay blocks out one under the other with their real heights (a fraction is taller than a plain line), then move
+     every other block that would sit under them further down, keeping their order. */
+  stack(ids) {
+    recalc();
+    const mine = ids.map(id => region(id)).filter(Boolean); if (!mine.length) return;
+    let y = null, left = Infinity, right = 0;
+    for (const rg of mine) { const e = els.get(rg.id); if (y !== null && rg.y < y) { rg.y = y; place(e, rg); } y = rg.y + e.offsetHeight + 6; left = Math.min(left, rg.x); right = Math.max(right, rg.x + e.offsetWidth); }
+    const top = mine[0].y, set = new Set(ids);
+    const hit = S.doc.regions.filter(r => !set.has(r.id) && r.y >= top - 6 && r.y < y && r.x < right && r.x + (els.get(r.id) ? els.get(r.id).offsetWidth : 0) > left);
+    if (hit.length) { const from = Math.min(...hit.map(r => r.y)), d = y + 8 - from; for (const r of S.doc.regions) if (!set.has(r.id) && r.y >= from) { r.y += d; place(els.get(r.id), r); } }
+    sortRegions(); touch(); fitCanvas();
+  },
   flash(ids) {
     let last = null;
     for (const id of ids) { const e = els.get(id); if (!e) continue; e.classList.remove('ai-flash'); void e.offsetWidth; e.classList.add('ai-flash'); last = e; setTimeout(() => e.classList.remove('ai-flash'), 2600); }
@@ -5754,7 +5769,7 @@ const Basic = (() => {
 'use strict';
 
 const TYPES = ['heading', 'text', 'given', 'formula', 'result', 'solve', 'check'];
-const MAX_ITEMS = 40;
+const MAX_ITEMS = 40, MAX_EXPR = 400;
 
 /* The form as a JSON Schema. Chrome's Prompt API takes it as responseConstraint, so the answer always parses.
    Every item has every field (a flat object is what small models fill most reliably); unused fields are "" or 0. */
@@ -5828,23 +5843,33 @@ const SUP = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5
 const SUB = { '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4', '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9' };
 /* Unit names this app knows; a variable with one of these names would hide the unit in later lines. */
 const unitNames = () => new Set(Object.keys(Core.UNITS).concat(['deg']));
+/** Names iCalPad keeps for itself: functions and constants. */
+const RESERVED = n => !!(Core.FN[n] || Core.NF[n] || Core.BIND[n] || ['pi', 'e', 'i', 'inf'].includes(n));
 const isUnit = u => { try { if (!u) return false; Core.unitInfo(u); return true; } catch (e) { return false; } };
 const dims = u => { try { return Core.unitInfo(u).d.join(','); } catch (e) { return null; } };
 
 // ---------- units in the user's message ----------
 /* Spellings people use, mapped to iCalPad's unit names. Applied to the message before the model reads it,
    so the model copies units iCalPad knows; iCalPad converts between units itself, so nothing is converted here. */
+const FOOT = [/(\d)\s*'(?![\w'])/g, '$1 ft'], INCH = [/(\d)\s*"(?!\w)/g, '$1 in'];
 const ALIASES = [
   [/\b(?:kips)\b/g, 'kip'], [/\b(?:lbs|pounds?)\b/g, 'lb'], [/\bkip[- ]?ft\b|\bft[- ]?kips?\b|\bk[- ]ft\b/g, 'kip*ft'], [/\blb[- ]?ft\b|\bft[- ]?lbs?\b/g, 'lbf*ft'],
   [/\bkN[- ·.]?m\b(?!\/|\^)/g, 'kN*m'], [/\bN[- ·]m\b/g, 'N*m'], [/\bmph\b/g, 'mi/hr'], [/\b(?:kph|km\/h|kmh)\b/g, 'km/hr'], [/\bm\/h\b/g, 'm/hr'],
   [/\b(?:secs?|seconds?)\b/g, 's'], [/\b(?:hrs|hours?)\b/g, 'hr'], [/\b(?:mins|minutes?)\b/g, 'min'], [/(\d)\s*°(?![CF])/g, '$1 deg'], [/\bdegrees?\b(?!\s*[CF]\b)/g, 'deg'],
-  [/\b(?:feet|foot)\b/g, 'ft'], [/\binch(?:es)?\b/g, 'in'], [/(\d)\s*'(?![\w'])/g, '$1 ft'], [/(\d)\s*"(?!\w)/g, '$1 in'],
+  [/\b(?:feet|foot)\b/g, 'ft'], [/\binch(?:es)?\b/g, 'in'], FOOT, INCH,
   [/\b(m|mm|cm|in|ft)([234])\b/g, '$1^$2'], [/\b(m|mm|cm|in|ft)([²³⁴])/g, (m, u, s) => u + '^' + SUP[s]], [/\b(m|ft)\/s(?:2|²)\b/g, '$1/s^2'],
   [/\bkN\/m(?:2|²)\b/g, 'kN/m^2'], [/\bN\/mm(?:2|²)\b/g, 'N/mm^2'], [/\bkgs\b/g, 'kg'], [/\btonnes\b/g, 'tonne'],
+  [/(\d)\s*[ΩΩ]/g, '$1 ohm'], [/\bohms\b/g, 'ohm'], [/\b(?:amps|amperes?)\b/g, 'amp'], [/\bvolts?\b/g, 'V'], [/\bwatts?\b/g, 'W'],
 ];
 function normalizeUnits(text) {
   let t = String(text || '');
-  for (const [re, to] of ALIASES) t = t.replace(re, to);
+  // 1,200 and 200,000 are one number each.
+  for (let k = 0; k < 4; k++) t = t.replace(/(\d),(\d{3})(?![\d,])/g, '$1$2');
+  // Quotes around words ("Beam 2") are quotes, not inch and foot marks.
+  const quoted = (t.match(/"/g) || []).length % 2 === 0 && /"[^"\n]*[A-Za-z][^"\n]*"/.test(t);
+  for (const a of ALIASES) { if (quoted && (a === INCH || a === FOOT)) continue; t = t.replace(a[0], a[1]); }
+  // 20 ft 6 in -> 246 in
+  t = t.replace(/(\d+(?:\.\d+)?)\s*ft\s+(\d+(?:\.\d+)?)\s*in\b/g, (m, a, b) => `${fmt(Number(a) * 12 + Number(b), 12)} in`);
   return t;
 }
 /* Numbers with a unit in a message: [{ value, unit, at, end }]. A unit iCalPad does not know is left out (unit ''). */
@@ -5871,7 +5896,7 @@ function normName(n) {
   return s.slice(0, 40);
 }
 function normUnit(u) {
-  let s = normalizeUnits(str(u)).replace(/·|×/g, '*').replace(/[²³⁴]/g, c => '^' + SUP[c]).replace(/\s*([*\/^])\s*/g, '$1').replace(/\s+/g, '*');
+  let s = normalizeUnits(str(u)).replace(/[ΩΩ]/g, 'ohm').replace(/^A$/, 'amp').replace(/^kA$/, '1000*amp').replace(/·|×/g, '*').replace(/[²³⁴]/g, c => '^' + SUP[c]).replace(/\s*([*\/^])\s*/g, '$1').replace(/\s+/g, '*');
   if (s === '1' || s === '-' || /^none$/i.test(s)) s = '';
   return s;
 }
@@ -5883,7 +5908,8 @@ function normExpr(e) {
     .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, m => '^' + (m.length > 1 ? '(' + [...m].map(c => SUP[c]).join('') + ')' : SUP[m]))
     .replace(/[₀-₉]+/g, m => '_' + [...m].map(c => SUB[c]).join(''))
     .replace(/[α-ωϑϕΓ-Ω]/g, c => GREEK[c] || c).replace(/\*\*/g, '^');
-  return normalizeUnits(s).replace(/\s+/g, ' ').trim().slice(0, 300);
+  s = normalizeUnits(s).replace(/\s+/g, ' ').trim();
+  return s.length > MAX_EXPR ? s.slice(0, MAX_EXPR) + ' …' : s;   // too long: the parser rejects it, and the reply says so
 }
 /** Parse a model's answer: the JSON object, or null. */
 function parseAnswer(text) {
@@ -5896,7 +5922,8 @@ function parseAnswer(text) {
 /** A complete, normalized form: every item has every field, of the right type. */
 function complete(o) {
   o = o && typeof o === 'object' ? o : {};
-  const items = (Array.isArray(o.items) ? o.items : []).filter(i => i && typeof i === 'object' && TYPES.includes(i.type)).slice(0, MAX_ITEMS).map(i => {
+  const all = (Array.isArray(o.items) ? o.items : []).filter(i => i && typeof i === 'object' && TYPES.includes(i.type));
+  const items = all.slice(0, MAX_ITEMS).map(i => {
     const it = { type: i.type, name: '', value: 0, unit: '', expr: '', text: '', label: str(i.label).slice(0, 80) };
     if (i.type === 'heading' || i.type === 'text') it.text = str(i.text || i.expr || i.name).slice(0, 300);
     if (i.type === 'given') { it.name = normName(i.name); it.value = typeof i.value === 'number' ? i.value : Number(i.value); it.unit = normUnit(i.unit); if (!Number.isFinite(it.value)) it.value = NaN; }
@@ -5906,7 +5933,9 @@ function complete(o) {
     if (i.type === 'check') it.expr = normExpr(i.expr);
     return it;
   });
-  return { kind: o.kind === 'not_supported' ? 'not_supported' : 'worksheet', title: str(o.title).slice(0, 120), items };
+  const out = { kind: o.kind === 'not_supported' ? 'not_supported' : 'worksheet', title: str(o.title).slice(0, 120), items };
+  if (all.length > MAX_ITEMS) Object.defineProperty(out, 'cut', { value: all.length - MAX_ITEMS, enumerable: false });
+  return out;
 }
 
 // ---------- items to worksheet lines ----------
@@ -5935,8 +5964,19 @@ const literalUnits = s => { const out = []; for (const m of String(s).matchAll(N
  * Returns { form, dropped: [{ item, reason }], notes: [] }. Dropped items are listed in the reply, never built.
  */
 function check(form, opts = {}) {
-  const f = clone(form), dropped = [], notes = [], units = unitNames();
+  const f = clone(form), dropped = [], notes = [], units = unitNames(), shadowAll = false, hidden = opts.hidden instanceof Set ? opts.hidden : new Set();
   if (f.kind !== 'worksheet') return { form: f, dropped, notes };
+  if (hidden.size) {
+    const swapped = new Set();
+    const swap = (v, u) => { const r = u && unshadow(u, hidden); if (!r) return null; for (const t of idents(u)) if (hidden.has(t)) swapped.add(t); return { value: Number(fmt(v * r.k, 12)), unit: r.unit }; };
+    for (const it of f.items) {
+      if (it.type === 'given' && it.unit) { const r = swap(it.value, it.unit); if (r) { it.value = r.value; it.unit = r.unit; } }
+      if (it.type === 'result' && it.unit) { const before = it.unit, r = swap(1, it.unit); if (r) it.unit = r.unit; else if (idents(before).some(t => hidden.has(t))) it.unit = ''; }
+      if (it.expr) it.expr = it.expr.replace(/(?<![\w.])(\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*([A-Za-z][A-Za-z0-9]*(?:\s*[*\/]\s*[A-Za-z][A-Za-z0-9]*|\^-?\d+)*)/g, (m, n, u) => { if (!isUnit(u)) return m; const r = swap(Number(n), u); return r ? `${fmt(r.value, 12)} ${r.unit}` : m; });
+    }
+    if (swapped.size) notes.push(`${[...swapped].join(', ')} ${swapped.size === 1 ? 'is a variable' : 'are variables'} on this page, which hides ${swapped.size === 1 ? 'that unit' : 'those units'} in lines below, so the values were written in ${[...swapped].map(t => (ALT_UNIT[t] || []).find(a => !hidden.has(a))).join(', ')}.`);
+  }
+  if (form.cut) notes.push(`Gemini Nano wrote ${form.items.length + form.cut} lines; only the first ${form.items.length} were used.`);
   // Unit symbols used anywhere: a variable with the same name would hide them (m for mass hides meters).
   const usedUnits = new Set();
   for (const it of f.items) { for (const n of idents(it.unit)) usedUnits.add(n); for (const n of literalUnits(it.expr)) if (units.has(n)) usedUnits.add(n); }
@@ -5952,9 +5992,9 @@ function check(form, opts = {}) {
     }
     if ((it.type === 'given' || it.type === 'formula') && !it.name) { drop('it has no name'); continue; }
     if (it.type === 'given' || it.type === 'formula') {
-      if (units.has(it.name) && usedUnits.has(it.name)) {   // m for a mass where m also means meters, g for gravity where grams appear …
+      if (RESERVED(it.name) || (units.has(it.name) && (usedUnits.has(it.name) || shadowAll))) {   // m for a mass where m also means meters; sin, pi …
         let n = it.name + '_1'; while (names.has(n)) n += '1';
-        ren.set(it.name, n); notes.push(`Renamed ${it.name} to ${n}, because ${it.name} is also a unit used here.`); it.name = n;
+        ren.set(it.name, n); notes.push(`Renamed ${it.name} to ${n}, because ${it.name} is also ${RESERVED(it.name) ? 'a function or constant' : 'a unit used here'}.`); it.name = n;
       }
     }
     for (const [a, b] of ren) { it.expr = renameIn(it.expr, a, b); }
@@ -5964,6 +6004,12 @@ function check(form, opts = {}) {
       if (names.has(it.name) && names.get(it.name).type === 'formula') { drop(`${it.name} is already computed by a formula`); continue; }
     }
     if (it.type === 'formula' && !it.expr) { drop('it has no formula'); continue; }
+    // Gravity written as a bare number in a formula ("m*h*9.8") gets its unit, or the units do not work out.
+    if (it.type === 'formula' || it.type === 'result' || it.type === 'check') {
+      const before = it.expr;
+      it.expr = it.expr.replace(/(?<![\w.])(9\.8|9\.81|9\.807|9\.8067|9\.80665|32\.2|32\.17|32\.174)(?![\d.])(?!\s*[A-Za-z(])/g, (m, n) => `(${n} ${+n > 20 ? 'ft' : 'm'}/s^2)`);
+      if (it.expr !== before) notes.push(`Gave the gravity value in ${it.name || it.expr} its unit.`);
+    }
     if ((it.type === 'result' || it.type === 'check' || it.type === 'solve') && !it.expr) { drop('it is empty'); continue; }
     if (it.type === 'result' && it.unit && !isUnit(it.unit)) { it.unit = ''; notes.push(`Showed ${it.expr} in iCalPad's own unit (the unit given was not one iCalPad knows).`); }
     if (it.type === 'solve') { if (!/=/.test(it.expr)) it.expr += ' = 0'; if (!it.name) { const free = idents(it.expr).filter(n => !names.has(n) && !units.has(n) && !Core.FN[n] && !Core.NF[n] && n !== 'pi' && n !== 'e'); if (free.length === 1) it.name = free[0]; else { drop('the unknown to solve for is not clear'); continue; } } }
@@ -5980,6 +6026,8 @@ function check(form, opts = {}) {
     }
     out.push(it);
   }
+  // The same line twice (a check kept by a follow-up and renamed by "rename") is written once.
+  { const seen = new Set(); for (let i = 0; i < out.length; i++) { const it = out[i]; if (it.type === 'given' || it.type === 'formula') continue; const k = key(it); if (seen.has(k)) { out.splice(i--, 1); continue; } seen.add(k); } }
   // A formula whose value is used nowhere and shown nowhere gets a result line, so every final value is visible.
   if (opts.showAll !== false) {
     const shown = new Set(out.filter(i => i.type === 'result').map(i => i.expr.trim()));
@@ -5991,6 +6039,18 @@ function check(form, opts = {}) {
   }
   f.items = out;
   return { form: f, dropped, notes };
+}
+/* Units a variable on the page hides (the start page has m := 1200 kg, so "6 m" below it is 6 × 1200 kg).
+   Each hidden unit is written with another unit of the same kind instead, and the number is converted exactly. */
+const ALT_UNIT = { m: ['mm', 'cm', 'km'], s: ['sec', 'ms', 'min'], N: ['kN', 'MN'], J: ['kJ', 'MJ'], W: ['kW', 'MW'], V: ['mV', 'kV'], amp: ['mA'], Pa: ['kPa', 'MPa'],
+  kg: ['gm', 'tonne'], ft: ['in', 'yd'], in: ['ft', 'mm'], lb: ['lbm'], hr: ['min', 'sec'], min: ['sec', 'hr'], mm: ['cm', 'm'], cm: ['mm', 'm'], km: ['m'], kN: ['N', 'MN'],
+  MPa: ['kPa', 'GPa'], GPa: ['MPa'], kPa: ['Pa', 'MPa'], kip: ['lbf'], psi: ['ksi'], ksi: ['psi'], deg: ['rad'], rad: ['deg'], ohm: [], Hz: ['rpm'], g: [], K: [], mol: [], cd: [] };
+function unshadow(unit, hidden) {
+  const toks = idents(unit);
+  if (!toks.some(t => hidden.has(t))) return null;
+  let u = unit;
+  for (const t of toks) if (hidden.has(t)) { const alt = (ALT_UNIT[t] || []).find(a => !hidden.has(a)); if (!alt) return null; u = u.replace(new RegExp(`(?<![A-Za-z0-9_])${t}(?![A-Za-z0-9_])`), alt); }
+  try { return { unit: u, k: Core.unitInfo(unit).f / Core.unitInfo(u).f }; } catch (e) { return null; }
 }
 /** Rename a variable in a formula. A unit written after a number ("6 m/s^2") is a unit, not the variable, and stays. */
 function renameIn(expr, a, b) {
@@ -6042,21 +6102,24 @@ function correctionPrompt(form, request) {
 }
 
 // ---------- is this message a new request, or a change to what was built? ----------
-const CHANGE_NOUNS = /^(change|correction|fix|copy|mistake|note)\b/;
+const CHANGE_NOUNS = /^(change|correction|fix|copy|mistake|note|check|longer|shorter|bigger|smaller|larger|higher|lower|heavier|lighter|wider|narrower|deeper|different)\b/;
+// Words that tie a message to the worksheet already there ("find the end shear too", "check it against L/240").
+const SAME_WORK = /\b(too|also|as well|additionally|in addition|again|instead|this|it|these|those|that|the same|current|existing|above)\b/;
 function isNewRequest(text, hasImage, form) {
   if (hasImage) return true;
   if (!form || !form.items || !form.items.some(i => i.type !== 'raw')) return true;
   const t = str(text).toLowerCase();
   if (/\b(a|another|one more)\s+new\b|\bnew\s+(worksheet|calculation|problem|sheet|page|example)\b|^(another|one more)\b|^(start over|new)\b/.test(t)) return true;
+  const said = form.items.some(i => i.type !== 'raw' && namedIn(text, i));
   const m = t.match(/^(?:please\s+|now\s+|ok(?:ay)?,?\s+)*(make|build|create|write|set up|do|draw up|prepare|give me)\s+(?:me\s+)?(a|an|another|one|the following)\s+([a-z]+)/);
-  if (m) return !CHANGE_NOUNS.test(m[3]);
-  // "Solve …", "Convert …", "What is …" with nothing from the current worksheet in it is a new problem.
-  if (/^(?:please\s+)?(solve|compute|calculate|convert|evaluate|find|what is|what's|how (?:far|long|much|fast|high))\b/.test(t) && !form.items.some(i => mentions(text, i))) return true;
+  if (m) return m[2] === 'another' || (!CHANGE_NOUNS.test(m[3]) && !said && !SAME_WORK.test(t));
+  // "Solve …", "Find …", "What is …": a new problem when it brings its own values and names nothing on the worksheet.
+  // Without values ("calculate the reactions", "find the end shear too") it asks for more of the same worksheet.
+  if (/^(?:please\s+|now\s+)?(solve|compute|calculate|convert|evaluate|find|determine|what is|what's|how (?:far|long|much|fast|high|many))\b/.test(t))
+    return !said && !SAME_WORK.test(t) && numbersIn(normalizeUnits(text)).length > 0;
   return false;
 }
-
-// ---------- follow-ups: code rules on top of the model's answer ----------
-const STOP = new Set('the and with from that this what make value load uses used each for into onto over under about than then also only just very more less into given worksheet'.split(' '));
+const STOP = new Set('the and with from that this what make value uses used each for into onto over under about than then also only just very more less into given worksheet'.split(' '));
 const labelWords = it => (it.label || '').toLowerCase().split(/[^a-z]+/).filter(w => w.length >= 4 && !STOP.has(w));
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** Does the message talk about this item (its name, or a word of its label)? */
@@ -6071,12 +6134,19 @@ function mentions(text, it) {
       if (v.length > 1) return true;
       // A one-letter name counts only where it reads as a symbol ("L to 8 m", "w = 20", "make h 3 m"), not as the word "a".
       const after = t.slice(mm.index + 1), before = t.slice(0, mm.index);
-      if (/^\s*(=|:=|\bto\b|\bis\b|\bof\b|\bfrom\b|\bat\b|\bas\b|-?\d|$|[,.;)])/.test(after) || /\b(make|set|change|use|increase|decrease|reduce|raise|double|halve|remove|delete|drop|rename|show|the)\s+$/i.test(before)) return true;
+      if (/^\s*(=|:=|\bto\b|\bis\b|\bof\b|\bfrom\b|\bat\b|\bas\b|\band\b|\bor\b|\bby\b|\bshould\b|\bmust\b|\bneeds?\b|\bbecomes?\b|\bequals?\b|-?\d|$|[,.;)])/.test(after) || /(\b(make|set|change|use|increase|decrease|reduce|raise|double|halve|triple|remove|delete|drop|rename|show|the|out|of|and)|,)\s+$/i.test(before)) return true;
     }
   }
   if (it.type === 'result' || it.type === 'check' || it.type === 'solve') { if (idents(it.expr).some(n => n.length > 1 && new RegExp(`(?<![A-Za-z0-9_])${esc(n)}(?![A-Za-z0-9_])`).test(t))) return true; }
   const words = labelWords(it), low = t.toLowerCase();
   return words.some(w => new RegExp(`\\b${esc(w)}s?\\b`).test(low));
+}
+/** A stronger test, for telling a new problem from a change: the item's name, or the main noun of its label
+ *  ("span", "load", "moment" of "second moment of area"), not just any word of the label. */
+function namedIn(text, it) {
+  if (it.name && mentions(text, { type: it.type, name: it.name, expr: '', label: '' })) return true;
+  const words = (it.label || '').toLowerCase().split(/\s+of\s+/)[0].split(/[^a-z]+/).filter(Boolean), head = words[words.length - 1];
+  return !!head && head.length >= 4 && !STOP.has(head) && new RegExp(`\\b${esc(head)}s?\\b`).test(String(text).toLowerCase());
 }
 /** Where in the message an item is named: the index of the first mention, or -1. */
 function mentionAt(text, it) {
@@ -6086,6 +6156,7 @@ function mentionAt(text, it) {
   for (const w of labelWords(it)) { const m = new RegExp(`\\b${esc(w)}s?\\b`).exec(low); if (m) take(m.index); }
   return best;
 }
+const BARE_CHANGE = /^\s*(?:(?:please|ok(?:ay)?|now|then|and|so)\s*,?\s*)*(?:(?:make|set|change|use|update|try|put)\s+)?(?:(?:it|that|this|them)\s+)?(?:(?:to|as|at|=)\s+)?\s*(?:instead|please|then|now)?\s*[.!]?\s*$/i;
 const CHANGE_ASK = /^\s*-?\d[\d.]*\s*[A-Za-z][\w*\/^]*\s*[.!]?\s*$|\b(make|set|change|use|update|increase|decrease|reduce|raise|lower|try|instead|should be|is now|now|to|becomes?)\b/i;
 const ADD_WORDS = /\b(add|also|include|plus|and the|find|compute|calculate|show|check|what is|what's|solve|how)\b/i;
 const REMOVE_RE = /\b(remove|delete|drop|take out|get rid of|without)\b/i;
@@ -6096,7 +6167,19 @@ const REMOVE_RE = /\b(remove|delete|drop|take out|get rid of|without)\b/i;
  */
 function guard(current, next, request) {
   const t = String(request);
-  const cur = current.items.filter(i => i.type !== 'raw'), nx = next.items;
+  const cur = current.items.filter(i => i.type !== 'raw');
+  let nx = next.items;
+  // The model renamed a value on its own (L -> L_span, everywhere): put the old name back in every line first, so
+  // formulas, results and checks still match the page. "rename … to …" in the message is applied later, by code.
+  {
+    const curNames = new Set(cur.map(i => i.name).filter(Boolean)), back = new Map();
+    for (const c of cur.filter(i => (i.type === 'given' || i.type === 'formula') && !nx.some(n => n.name === i.name))) {
+      const cands = nx.filter(x => x.type === c.type && x.name && !curNames.has(x.name) && !back.has(x.name) &&
+        ((c.label && x.label && x.label.toLowerCase() === c.label.toLowerCase()) || (c.type === 'formula' && x.expr && x.expr.replace(/\s+/g, '') === c.expr.replace(/\s+/g, ''))));
+      if (cands.length === 1) back.set(cands[0].name, c.name);
+    }
+    if (back.size) nx = nx.map(i => { const o = clone(i); if (back.has(o.name)) o.name = back.get(o.name); for (const [a, b] of back) o.expr = renameIn(o.expr, a, b); return o; });
+  }
   const byKey = new Map(nx.map(i => [key(i), i])), byName = new Map(nx.filter(i => i.name && (i.type === 'given' || i.type === 'formula')).map(i => [i.name, i]));
   const removing = REMOVE_RE.test(t);
   // Items the model renamed on its own: a new name standing where a current one went missing, with the same label or unit.
@@ -6119,6 +6202,8 @@ function guard(current, next, request) {
       const zeroAsked = new RegExp(`(?<![\\d.])0(?![\\d.])|\\bzero\\b`).test(t);
       if (!(Number.isFinite(m.value)) || (m.value === 0 && c.value !== 0 && !zeroAsked)) m.value = c.value;
       if (!m.unit && c.unit) m.unit = c.unit;
+      // A unit iCalPad does not know ("meterz"): keep the value as it was; a value with a unit in the message is applied later.
+      if (m.unit && !isUnit(m.unit)) { m.value = c.value; m.unit = c.unit; }
       if (m.type !== 'given') { out.push(clone(c)); continue; }
     }
     if (c.type === 'formula' && (!m.expr || m.type !== 'formula')) m.expr = c.expr;
@@ -6152,11 +6237,12 @@ function applyPhrases(current, form, request) {
   const rn = t.match(/\brename\s+([A-Za-z_][A-Za-z0-9_']*)\s+(?:to|as|into)\s+([A-Za-z_][A-Za-z0-9_']*)/i);
   if (rn) {
     const a = rn[1], b = normName(rn[2]), it = f.items.find(i => i.name === a && (i.type === 'given' || i.type === 'formula'));
-    if (it && b && !f.items.some(i => i.name === b)) { for (const i of f.items) { if (i.name === a) i.name = b; i.expr = renameIn(i.expr, a, b); } }
+    if (it && b && (RESERVED(b) || unitNames().has(b))) notes.push(`${b} is a function, constant or unit in iCalPad, so ${a} was not renamed.`);
+    else if (it && b && !f.items.some(i => i.name === b)) { for (const i of f.items) { if (i.name === a) i.name = b; i.expr = renameIn(i.expr, a, b); } }
   }
   // remove / delete X (and the lines that only showed X)
-  const rm = t.match(/\b(?:remove|delete|drop|take out|get rid of)\s+(?:the\s+)?(.+)$/i);
-  if (rm) {
+  const rm = t.match(/\b(?:remove|delete|drop|take out|get rid of)\s+(?:the\s+)?(.+?)(?=\s*(?:[,.;]|\bthen\b|\band (?:then |also )?(?:set|make|change|use|show|add|double|halve|rename)\b|$))/i);
+  if (rm && !/\b(except|other than|all but|everything|all the)\b/i.test(rm[1])) {
     const what = rm[1];
     // "the deflection check", "the result for M": only lines of that kind go; the quantity itself stays.
     const only = /\bchecks?\b/i.test(what) ? 'check' : /\b(results?|lines? showing|display)\b/i.test(what) ? 'result' : /\b(solve|solution)\b/i.test(what) ? 'solve' : null;
@@ -6172,7 +6258,15 @@ function applyPhrases(current, form, request) {
   // Explicit values: a number (with or without a unit) next to a name or a label word.
   const givens = f.items.filter(i => i.type === 'given');
   const pairs = numbersIn(t), used = new Set();
+  const cur = n => current.items.find(i => i.type === 'given' && i.name === n);
   for (const p of pairs) {
+    const before = t.slice(Math.max(0, p.at - 40), p.at), after = t.slice(p.end, p.end + 24);
+    if (/\bfrom\s*$/i.test(before)) continue;                               // "from 6 m to 7 m": the old value
+    // "increase the span by 2 m", "2 m longer", "reduce the load by 2 kN/m": a change relative to the current value.
+    const up = /\b(increase|raise|add|extend|lengthen|widen|deepen)\b[^.;,]*\bby\s*$/i.test(before) || /^\s*(longer|more|higher|larger|bigger|wider|deeper|heavier|extra)\b/i.test(after);
+    const down = /\b(decrease|reduce|lower|shorten|cut|subtract|narrow)\b[^.;,]*\bby\s*$/i.test(before) || /^\s*(shorter|less|lower|smaller|narrower|lighter)\b/i.test(after);
+    const relative = up || down || /\bby\s*$/i.test(before);
+
     let target = null, bestD = Infinity;
     for (const g of givens) {
       if (used.has(g)) continue;
@@ -6184,37 +6278,64 @@ function applyPhrases(current, form, request) {
       const d = at < p.at ? p.at - at : (at - p.end) + 0.5;                   // "w to 25 kN/m" (name first) is preferred over "25 kN/m w"
       if (d < bestD) { bestD = d; target = g; }
     }
-    // No name next to it: the only value of that kind ("make it 8 m" with one length), but only in a message that asks for a change.
-    if (!target && p.unit && CHANGE_ASK.test(t)) { const same = givens.filter(g => !used.has(g) && g.unit && dims(g.unit) === dims(p.unit)); if (same.length === 1 && !pairs.some(q => q !== p && q.unit && dims(q.unit) === dims(p.unit))) target = same[0]; }
+    // No name next to it: the only value of that kind, but only when the message is nothing but that change
+    // ("make it 8 m", "change it to 8 m", "8 m"): "use a 20 mm deflection limit" names something else.
+    if (!target && p.unit && BARE_CHANGE.test(t.slice(0, p.at) + ' ' + t.slice(p.end))) { const same = givens.filter(g => !used.has(g) && g.unit && dims(g.unit) === dims(p.unit)); if (same.length === 1 && !pairs.some(q => q !== p && q.unit && dims(q.unit) === dims(p.unit))) target = same[0]; }
     if (!target) continue;
     // A number that only multiplies ("double", "times 2") or names a count is not a new value.
     if (/\b(times|twice|double|half|percent|%)\b/i.test(t.slice(Math.max(0, p.at - 12), p.end + 10))) continue;
+    if (relative) {
+      const c = cur(target.name); if (!c) continue;
+      if (!(up || down)) continue;                                           // "by" alone: not clear which way, leave it to the model
+      let delta = p.value;
+      if (p.unit && c.unit) { try { delta = p.value * Core.unitInfo(p.unit).f / Core.unitInfo(c.unit).f; } catch (e) { continue; } }
+      else if (p.unit && !c.unit) continue;
+      target.value = Number(fmt(c.value + (up ? delta : -delta), 12)); target.unit = c.unit; used.add(target); continue;
+    }
     target.value = p.value; if (p.unit) target.unit = p.unit; used.add(target);
   }
+  // "show sigma in ksi", "give the range in ft": the result line of that quantity in that unit.
+  const sh = t.match(/\b(?:show|give|express|display|report|convert|put|want)\b\s+(?:me\s+)?(?:the\s+)?(.+?)\s+(?:in|to)\s+([A-Za-z][\w*\/^]*)\s*[.!]?\s*$/i);
+  if (sh && isUnit(normUnit(sh[2]))) {
+    const u = normUnit(sh[2]), what = f.items.find(i => i.type === 'formula' && mentions(sh[1], i)) || f.items.find(i => i.type === 'given' && mentions(sh[1], i));
+    if (what) {
+      const rs = f.items.filter(i => i.type === 'result' && i.expr.trim() === what.name);
+      if (rs.length) for (const r of rs) r.unit = u;
+      else f.items.splice(f.items.indexOf(what) + 1, 0, { type: 'result', name: '', value: 0, unit: u, expr: what.name, text: '', label: '' });
+    }
+  }
+  // "Also show the end shear V = wL/2": the new formula gets the name the message gives it.
+  const named = t.match(/\b([A-Za-z][A-Za-z0-9_]*)\s*(?::=|=)\s*(?![-\d.\s]+(?:[A-Za-z]+[\w*\/^]*)?\s*(?:[,.;]|and\b|$))([^,;]+)/);
+  if (named && !f.items.some(i => i.name === named[1])) {
+    const added = f.items.filter(i => i.type === 'formula' && !current.items.some(c => c.name === i.name));
+    if (added.length === 1) { const old = added[0].name; for (const i of f.items) { if (i.name === old) i.name = named[1]; i.expr = renameIn(i.expr, old, named[1]); } }
+  }
   // "double" / "halve" a named value
-  const dbl = t.match(/\b(double|halve)\s+(?:the\s+)?(.+?)(?:[.,;]|$)/i);
-  if (dbl) for (const g of givens) if (!used.has(g) && mentions(dbl[2], g)) { const k = /double/i.test(dbl[1]) ? 2 : 0.5; const c = current.items.find(i => i.type === 'given' && i.name === g.name); if (c) g.value = c.value * k; }
+  for (const m of t.matchAll(/\b(double|halve|triple)\s+(?:the\s+)?(.+?)(?=[.,;]|\b(?:and|then)\b|$)/gi)) {
+    const k = /double/i.test(m[1]) ? 2 : /triple/i.test(m[1]) ? 3 : 0.5;
+    for (const g of givens) if (!used.has(g) && mentions(m[2], g)) { const c = cur(g.name); if (c) { g.value = Number(fmt(c.value * k, 12)); g.unit = c.unit; used.add(g); } }
+  }
   return { form: f, notes };
 }
 
 /** The finished follow-up: the model's raw answer, completed, checked, guarded and with the message's own values applied. */
-function finishCorrection(current, raw, request) {
+function finishCorrection(current, raw, request, opts = {}) {
   const o = parseAnswer(raw);
   if (!o) return null;
   const c = complete(o);
   if (c.kind === 'not_supported' && !/\b(add|change|set|make|remove|rename|show)\b/i.test(request)) return { form: c, dropped: [], notes: [] };
   const g = guard(current, { ...c, kind: 'worksheet' }, request);
   const p = applyPhrases(current, g, request);
-  const k = check(p.form, { showAll: false });
+  const k = check(p.form, { showAll: false, hidden: opts.hidden });
   return { form: k.form, dropped: k.dropped, notes: [...p.notes, ...k.notes] };
 }
 /** A first request: the model's raw answer, completed and checked. */
-function finishFirst(raw) {
+function finishFirst(raw, opts = {}) {
   const o = parseAnswer(raw);
   if (!o) return null;
   const c = complete(o);
   if (c.kind === 'not_supported') return { form: c, dropped: [], notes: [] };
-  return check(c);
+  return check(c, { hidden: opts.hidden });
 }
 
 /** Requests the basic mode does not try, whatever the model says (it sometimes "builds" them anyway). */
@@ -6229,7 +6350,7 @@ const prettyUnit = u => String(u || '').replace(/\^2/g, '²').replace(/\^3/g, '�
 const SUPS = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '-': '⁻' };
 /** A number or result as people write it: 8e7 → 8×10⁷, kN*m → kN·m, mm^4 → mm⁴. For the reply only; the page keeps iCalPad syntax. */
 const pretty = s => prettyUnit(String(s).replace(/(\d)e([+-]?)(\d+)/g, (m, d, sg, e) => `${d}×10${[...(sg === '-' ? '-' : '') + e].map(c => SUPS[c]).join('')}`));
-const showGiven = g => pretty(`${fmt(g.value)}${g.unit ? ' ' + g.unit : ''}`);
+const showGiven = g => pretty(`${fmt(g.value, 12)}${g.unit ? ' ' + g.unit : ''}`);
 /**
  * Rows of the table under a basic-mode reply: what the model read (from the message or the picture) and what was
  * assumed (a value the message does not contain). request: the user's text; picture: whether an image was sent.
@@ -6307,7 +6428,7 @@ const Nano = (() => {
 // The same options for availability() and create(), so Chrome answers about the session it will really make.
 const OPTIONS = { expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'image' }], expectedOutputs: [{ type: 'text', languages: ['en'] }] };
 const api = () => { try { const L = typeof LanguageModel !== 'undefined' ? LanguageModel : null; return L && typeof L.availability === 'function' && typeof L.create === 'function' ? L : null; } catch (e) { return null; } };
-let state = 'idle', progress = 0, error = '', base = null, creating = null;
+let state = 'idle', progress = 0, error = '', errorFrom = '', base = null, creating = null, mine = false, poll = 0;
 const subs = new Set();
 const emit = () => { for (const f of subs) { try { f(); } catch (e) { /* a listener's own problem */ } } };
 const set = (s, p) => { state = s; if (p !== undefined) progress = p; emit(); };
@@ -6322,9 +6443,11 @@ async function check() {
     const a = String(await L.availability(OPTIONS));
     const s = a === 'available' || a === 'downloadable' || a === 'downloading' ? a : 'unavailable';
     // While our own download runs, Chrome may still say "downloadable"; keep showing the progress.
-    if (!(state === 'downloading' && s !== 'available' && s !== 'unavailable')) set(s);
+    if (!(state === 'downloading' && mine && s !== 'available' && s !== 'unavailable')) { if (s === 'downloading' && state !== 'downloading') progress = -1; set(s); }
+    // A download this page did not start (another tab, or Chrome itself) reports no progress: ask again now and then.
+    clearTimeout(poll); if (s === 'downloading' && !mine) poll = setTimeout(check, 5000);
     return state;
-  } catch (e) { error = msg(e); set('error'); return state; }
+  } catch (e) { error = msg(e); errorFrom = 'check'; set('error'); return state; }
 }
 
 /** The session with the instructions. Creating it downloads the model if it is not on this computer yet. */
@@ -6337,15 +6460,25 @@ function baseSession() {
       ...OPTIONS,
       initialPrompts: [{ role: 'system', content: Basic.INSTRUCTIONS }],
       monitor(m) { m.addEventListener('downloadprogress', e => { const p = Math.max(0, Math.min(1, Number(e.loaded) || 0)); if (state !== 'available') set('downloading', p); else progress = p; }); },
-    })).then(s => { base = s; error = ''; set('available', 1); return s; }, e => { creating = null; error = msg(e); set('error'); check(); throw e; });
+    })).then(s => { base = s; error = ''; mine = false; set('available', 1); return s; }, e => { creating = null; mine = false; error = msg(e); errorFrom = 'create'; set('error'); check(); throw e; });
   }
   return creating;
+}
+/** The base session, but give up waiting after `ms` or when `signal` aborts; the next request then tries again. */
+function sessionWithin(ms, signal) {
+  const p = baseSession();
+  return new Promise((res, rej) => {
+    const stop = why => { if (!base) creating = null; rej(Object.assign(new Error(why), { name: why === 'Stopped.' ? 'AbortError' : 'Error' })); };
+    const t = setTimeout(() => stop('Chrome did not start Gemini Nano. Try again, or reload the page.'), ms);
+    if (signal) { if (signal.aborted) { clearTimeout(t); return stop('Stopped.'); } signal.addEventListener('abort', () => { clearTimeout(t); stop('Stopped.'); }, { once: true }); }
+    p.then(v => { clearTimeout(t); res(v); }, e => { clearTimeout(t); rej(e); });
+  });
 }
 
 /** Start the one-time download. Only from the Download button. */
 function download() {
-  if (state === 'downloading' || base) return;
-  error = ''; set('downloading', 0);
+  if ((state === 'downloading' && mine) || base) return;
+  error = ''; mine = true; set('downloading', 0);
   baseSession().catch(() => undefined);
 }
 
@@ -6356,7 +6489,7 @@ function download() {
  */
 async function ask(text, images, signal) {
   if (state !== 'available' && !base) throw new Error('Gemini Nano is not ready on this computer yet.');
-  const b = await baseSession();
+  const b = await sessionWithin(90000, signal);
   const s = typeof b.clone === 'function' ? await b.clone({ signal }) : b;
   try {
     const content = [{ type: 'text', value: text }, ...(images || []).map(value => ({ type: 'image', value }))];
@@ -6366,10 +6499,10 @@ async function ask(text, images, signal) {
 
 return {
   OPTIONS, check, download, ask,
-  state: () => state, progress: () => progress, error: () => error,
+  state: () => state, progress: () => progress, error: () => error, errorFrom: () => errorFrom,
   on(f) { subs.add(f); return () => subs.delete(f); },
   /** Tests only: forget the session, as on a new page. */
-  _reset() { state = 'idle'; progress = 0; error = ''; base = null; creating = null; },
+  _reset() { state = 'idle'; progress = 0; error = ''; errorFrom = ''; base = null; creating = null; mine = false; clearTimeout(poll); },
 };
 })();
 
@@ -6525,6 +6658,7 @@ function setEngine(e) {
   if (st.busy) { toast('Wait for the reply to finish, or press Stop.'); showSetup(true); return; }
   const had = st.messages.length || logEl.querySelector('.am');
   st.engine = e === 'nano' && BASIC ? 'nano' : 'claude'; pref('icalpad.ai.engine', st.engine);
+  if (nano() && st.pending.some(a => !a.src)) { st.pending = st.pending.filter(a => a.src); drawAtt(); toast('Gemini Nano reads pictures, not PDF files, so the PDF waiting to be sent was removed.'); }
   if (had) { newChat(); toast('AI model changed, so a new chat was started.'); }
   else { logEl.textContent = ''; empty(); }
   if (nano()) Nano.check();
@@ -6588,12 +6722,16 @@ function nanoCard(box) {
     if (Nano.error()) p('The last attempt failed: ' + Nano.error(), 'aip-warn');
     btn('Download Gemini Nano (about 4 GB)', () => Nano.download());
   } else if (s === 'downloading') {
-    const pct = Math.round(Nano.progress() * 100);
-    p(`Downloading Gemini Nano… ${pct}%`, 'aip-dl');
-    const bar = document.createElement('progress'); bar.max = 1; bar.value = Nano.progress(); bar.setAttribute('aria-label', 'Download progress'); box.append(bar);
+    const known = Nano.progress() >= 0, pct = Math.round(Math.max(0, Nano.progress()) * 100);
+    p(known ? `Downloading Gemini Nano… ${pct}%` : 'Chrome is downloading Gemini Nano…', 'aip-dl');
+    const bar = document.createElement('progress'); bar.max = 1; if (known) bar.value = Nano.progress(); bar.setAttribute('aria-label', 'Download progress'); box.append(bar);
     p('You can keep working. Chrome goes on downloading in the background, and the page does not need to stay open.', 'muted');
   } else if (s === 'available') p('Ready on this computer.', 'aip-ok');
-  else if (s === 'error') { p('Chrome could not start Gemini Nano: ' + Nano.error(), 'aip-warn'); btn('Try again', () => Nano.download(), 'btn line'); }
+  else if (s === 'error') {
+    p((Nano.errorFrom() === 'check' ? 'Chrome could not say whether Gemini Nano can run here: ' : 'Chrome could not start Gemini Nano: ') + Nano.error(), 'aip-warn');
+    // Retrying a failed check only asks again; only a failed start (after Download) starts it again.
+    btn('Try again', () => (Nano.errorFrom() === 'check' ? Nano.check() : Nano.download()), 'btn line');
+  }
   p(NANO_TEXT.scope, 'aip-small');
 }
 function paintNano() {
@@ -6702,9 +6840,18 @@ function undoFrom(k) {
   if (st.busy || k < 0) return;
   const gone = st.turns.slice(k).filter(t => !t.done);
   if (!gone.length) return;
-  let skipped = 0;
+  let skipped = 0, edited = 0;
   Cmd.begin();
-  try { for (const t of gone.slice().reverse()) skipped += A.undoTurn(Cmd, t.log).skipped.length; } finally { Cmd.end(); }
+  try {
+    for (const t of gone.slice().reverse()) {
+      if (t.kind === 'basic') {
+        const here = t.ids.filter(id => Cmd.region(id));
+        if (!here.length) continue;                                   // already taken back with the page's own Undo
+        edited += t.ids.filter((id, i) => Cmd.region(id) && Cmd.region(id).src !== t.srcs[i]).length;
+      }
+      skipped += A.undoTurn(Cmd, t.log).skipped.length;
+    }
+  } finally { Cmd.end(); }
   gone.forEach((t, i) => {
     t.done = true; t.v.undo.dataset.done = '1'; t.v.undo.disabled = true;
     if (i === 0) t.v.undo.textContent = 'AI changes undone';
@@ -6713,7 +6860,8 @@ function undoFrom(k) {
   });
   const claude = gone.filter(t => t.kind === 'claude').length;
   if (claude) st.note = claude === 1 ? '(I undid the worksheet changes from your previous reply.)' : `(I undid the worksheet changes from your last ${claude} replies.)`;
-  toast(skipped ? `Undone. ${skipped} ${skipped === 1 ? 'block you edited afterwards was' : 'blocks you edited afterwards were'} left as they are.`
+  toast(edited ? `Undone, with ${edited === 1 ? 'the edit you made' : `the ${edited} edits you made`} to those lines afterwards. Ctrl+Z brings ${edited === 1 ? 'it' : 'them'} back.`
+    : skipped ? `Undone. ${skipped} ${skipped === 1 ? 'block you edited afterwards was' : 'blocks you edited afterwards were'} left as they are.`
     : gone.length > 1 ? `The changes from that reply and the ${gone.length - 1} after it were undone.` : 'The changes from that reply were undone.');
   refreshHints();
 }
@@ -6805,16 +6953,16 @@ function currentBasic() {
 function readBack(cur) {
   const regs = Cmd.regions().filter(r => r.ag === cur.group), built = new Map();
   if (cur.ids) cur.ids.forEach((id, i) => built.set(id, cur.form.items[i]));
-  const items = [], lost = [];
+  const items = [], lost = [], kept = [];
   for (const it of Basic.fromBlocks(regs)) {
     if (it.type !== 'raw') { items.push(strip(it)); continue; }
-    lost.push(it.id);
-    const was = built.get(it.id); if (was) items.push(strip(was));
+    const was = built.get(it.id);
+    if (was) { lost.push(it.id); items.push(strip(was)); } else kept.push(it.id);   // nothing to put in its place: leave it as the user wrote it
   }
-  return { form: { kind: 'worksheet', title: (cur.form && cur.form.title) || '', items }, lost };
+  return { form: { kind: 'worksheet', title: (cur.form && cur.form.title) || '', items }, lost, kept };
 }
 /** Write a form on the page: in place of the group `replace` (same spot, one undo step), or below everything. */
-function buildForm(form, replace) {
+function buildForm(form, replace, keep = []) {
   const group = newGroup(), lines = [];
   for (const it of form.items) { const l = Basic.line(it); if (l) lines.push({ it, spec: { type: l.type, src: l.src, ag: group, ...(it.label && (it.type === 'given' || it.type === 'formula') ? { al: it.label } : {}) } }); }
   const log = [], before = Cmd.positions(), ids = [];
@@ -6822,7 +6970,7 @@ function buildForm(form, replace) {
   try {
     let at = null;
     if (replace) {
-      const old = Cmd.regions().filter(r => r.ag === replace.group);
+      const old = Cmd.regions().filter(r => r.ag === replace.group && !keep.includes(r.id));
       if (old.length) at = { x: old[0].x, y: old[0].y };
       for (const r of old) { const copy = Cmd.remove(r.id); if (copy) log.push({ op: 'delete', id: r.id, copy }); }
     }
@@ -6830,12 +6978,13 @@ function buildForm(form, replace) {
       const rg = k === 0 && at ? Cmd.addAt(l.spec, at.x, at.y) : Cmd.add(l.spec, ids.length ? ids[ids.length - 1] : undefined);
       ids.push(rg.id); log.push({ op: 'add', id: rg.id });   // no src: undo takes the whole group away, edited or not, and puts back what it replaced
     });
+    Cmd.stack(ids);
     const now = Cmd.positions(), from = {}, to = {};
     for (const id in before) if (now[id] && (now[id].x !== before[id].x || now[id].y !== before[id].y)) { from[id] = before[id]; to[id] = now[id]; }
     if (Object.keys(from).length) log.push({ op: 'move', from, to });
   } finally { Cmd.end(); }
   Cmd.evaluate();
-  return { group, ids, log, form: { ...form, items: lines.map(l => l.it) } };
+  return { group, ids, log, srcs: ids.map(id => (Cmd.region(id) || {}).src), form: { ...form, items: lines.map(l => l.it) } };
 }
 const OUT = {
   first: 'This is outside what the basic mode can do. It writes the givens, formulas, results and checks of one calculation, and iCalPad computes them. Choose Claude in Settings for it.',
@@ -6850,11 +6999,13 @@ const abortable = (p, signal) => new Promise((res, rej) => {
 async function sendBasic() {
   const text = ta.value.trim(), atts = st.pending.slice();
   if (!text && !atts.length) return;
-  const s = Nano.state();
+  let s = Nano.state();
+  if (s !== 'available') s = await Nano.check();          // a download may have finished since the card was drawn
   if (s !== 'available') {
     toast(s === 'downloading' ? 'Gemini Nano is still downloading. Your message is kept: send it when the download ends.' : 'Gemini Nano is not ready on this computer. See the card above the chat.');
     Nano.check(); paintNano(); return;
   }
+  if (atts.some(a => !a.src)) { toast('Gemini Nano reads pictures, not PDF files. Remove the PDF, or choose Claude in Settings.'); return; }
   if (text.length > NANO_MAX) { toast(`That message is ${text.length.toLocaleString('en-US')} characters. Gemini Nano takes up to ${NANO_MAX.toLocaleString('en-US')}. Shorten it, or choose Claude in Settings.`); return; }
   st.pending = []; ta.value = ''; grow(); drawAtt();
   const ep = logEl.querySelector('.aip-empty'); if (ep) ep.remove();
@@ -6862,6 +7013,12 @@ async function sendBasic() {
   await runBasic(text, atts.filter(a => a.src));
 }
 /** One basic-mode request: read it (or the change), check it in code, build it at once, and report. */
+/** Unit names that a variable on the page hides for lines written at this group's place (m := 1200 kg hides m). */
+function hiddenUnits(group) {
+  const regs = Cmd.regions(), res = Cmd.evaluate(), at = group ? regs.findIndex(r => r.ag === group) : regs.length, out = new Set();
+  for (const r of regs.slice(0, at < 0 ? regs.length : at)) { if (r.ag === group) continue; const x = res.get(r.id); if (x && x.name && unitOk(x.name) && !/[^A-Za-z]/.test(x.name)) out.add(x.name); }
+  return out;
+}
 async function runBasic(text, atts, v = botMsg()) {
   const gen = st.gen, mine = () => gen === st.gen;
   // A follow-up starts from the worksheet as it is on the page now (hand edits included).
@@ -6875,8 +7032,8 @@ async function runBasic(text, atts, v = botMsg()) {
     const before = fresh ? null : now;
     const request = Basic.normalizeUnits(text);
     let res;
-    if (fresh) res = Basic.finishFirst(await abortable(Nano.ask(request || 'Write the worksheet for the calculation in this picture.', atts.map(a => dataBlob(a.src)), ctrl.signal), ctrl.signal));
-    else res = Basic.finishCorrection(before.form, await abortable(Nano.ask(Basic.correctionPrompt(before.form, request), [], ctrl.signal), ctrl.signal), text);
+    if (fresh) res = Basic.finishFirst(await abortable(Nano.ask(request || 'Write the worksheet for the calculation in this picture.', atts.map(a => dataBlob(a.src)), ctrl.signal), ctrl.signal), { hidden: hiddenUnits(null) });
+    else res = Basic.finishCorrection(before.form, await abortable(Nano.ask(Basic.correctionPrompt(before.form, request), [], ctrl.signal), ctrl.signal), text, { hidden: hiddenUnits(cur.group) });
     if (!mine()) return;
     const secs = (performance.now() - t0) / 1000;
     v.use.textContent = `Gemini Nano on this computer, ${secs.toFixed(1)} s`;
@@ -6887,8 +7044,8 @@ async function runBasic(text, atts, v = botMsg()) {
     if (before && !changed.length) return say(v, `I did not find a change to make in "${text.slice(0, 160)}". Say what to change, such as a new value with its unit, "remove the check" or "rename L to L_span".`);
     const handEdits = !fresh && cur.form ? Basic.changes(cur.form, before.form) : [];
     v.st.textContent = fresh ? 'Writing the worksheet…' : 'Changing the worksheet…';
-    const b = buildForm(res.form, fresh ? null : cur);
-    const t = { kind: 'basic', v, log: b.log, done: false, group: b.group, ids: b.ids, form: b.form, request: text, picture: atts.length > 0, fresh, changed, dropped: res.dropped, notes: res.notes, handEdits, lost: before ? before.lost.length : 0,
+    const b = buildForm(res.form, fresh ? null : cur, before ? before.kept : []);
+    const t = { kind: 'basic', v, log: b.log, done: false, group: b.group, ids: b.ids, srcs: b.srcs, form: b.form, request: text, picture: atts.length > 0, fresh, changed, dropped: res.dropped, notes: res.notes, handEdits, lost: before ? before.lost.length : 0, kept: before ? before.kept.length : 0,
       prevForm: before && before.form, builtForm: cur && cur.form, baseSources: cur && cur.sources };
     addUndo(t); report(t); Cmd.flash(b.ids);
   } catch (e) {
@@ -6948,6 +7105,7 @@ function report(t) {
     const ul = document.createElement('ul'); for (const c of t.changed) { const li = document.createElement('li'); li.textContent = c; ul.append(li); } box.append(ul); v.tx.append(box);
   }
   if (t.handEdits && t.handEdits.length) v.tx.append(line('Your edits on the page were kept: ' + t.handEdits.join('; ') + '.', 'muted'));
+  if (t.kept) v.tx.append(line(`${t.kept === 1 ? 'One line you edited by hand could not be read, so it was' : `${t.kept} lines you edited by hand could not be read, so they were`} left on the page as you wrote ${t.kept === 1 ? 'it' : 'them'}.`, 'aip-warn'));
   if (t.lost) v.tx.append(line(`${t.lost === 1 ? 'One line you edited by hand could not be read, so it was' : `${t.lost} lines you edited by hand could not be read, so they were`} replaced. Undo AI changes brings ${t.lost === 1 ? 'it' : 'them'} back.`, 'aip-warn'));
   t.sources = sourcesOf(t);
   const rows = Basic.describe(t.form, '', false).map(r => ({ ...r, source: r.kind === 'given' ? t.sources[r.name] || 'unchanged' : r.source })).map(r => {
@@ -6957,7 +7115,7 @@ function report(t) {
     return [cell, r.kind === 'formula' ? Object.assign(document.createElement('code'), { textContent: r.value }) : r.value, src];
   });
   if (rows.length) { v.tx.append(line(t.fresh ? 'What Gemini Nano read, and what it assumed:' : 'The values now:', 'bm-h')); v.tx.append(table('What Gemini Nano read and what was assumed', ['Name', 'Value', 'From'], rows)); }
-  if (good.length) { v.tx.append(line('Results computed by iCalPad:', 'bm-h')); v.tx.append(table('Results computed by iCalPad', ['Quantity', 'Result'], good.map(r => [Object.assign(document.createElement('code'), { textContent: r.what }), r.value === 'NG' ? Object.assign(document.createElement('b'), { className: 'bm-ng', textContent: 'NG' }) : r.value === 'OK' ? Object.assign(document.createElement('b'), { className: 'bm-ok', textContent: 'OK' }) : Basic.pretty(r.value)]), 'bm-res')); }
+  if (good.length) { v.tx.append(line('Results computed by iCalPad:', 'bm-h')); v.tx.append(table('Results computed by iCalPad', ['Quantity', 'Result'], good.map(r => [Object.assign(document.createElement('code'), { textContent: r.what }), r.value === 'NG' ? Object.assign(document.createElement('b'), { className: 'bm-ng', textContent: 'NG' }) : r.value === 'OK' ? Object.assign(document.createElement('b'), { className: 'bm-ok', textContent: 'OK' }) : r.value ? Basic.pretty(r.value) : Object.assign(document.createElement('span'), { className: 'bm-ng', textContent: 'not computed' })]), 'bm-res')); }
   if (bad.length) v.tx.append(line('iCalPad could not compute: ' + bad.map(r => `${r.what} (${r.err})`).join('; ') + '. The line is marked on the worksheet.', 'aip-warn'));
   if (t.dropped && t.dropped.length) v.tx.append(line('Left out: ' + t.dropped.map(d => `${d.item.name || d.item.expr || d.item.text || d.item.type} (${d.reason})`).join('; ') + '.', 'muted'));
   if (t.notes && t.notes.length) v.tx.append(line(t.notes.join(' '), 'muted'));
@@ -6978,6 +7136,7 @@ function refreshHints() {
 }
 function closeEditor(t) { if (t.editor) { t.editor.remove(); t.editor = null; if (t.hint) t.hint.hidden = !(t === currentBasic() && !t.done); } }
 const unitOk = u => { if (!u) return true; try { Core.unitInfo(u); return true; } catch (e) { return false; } };
+const sameKind = (a, b) => { try { return Core.unitInfo(a || '1').d.join() === Core.unitInfo(b || '1').d.join(); } catch (e) { return false; } };
 /** The values of the latest worksheet in a small form: change them, then Rebuild (a new reply with its own undo). */
 function openEditor(t) {
   if (st.busy || t.editor) return;
@@ -7006,6 +7165,7 @@ function openEditor(t) {
       const val = Number(x.num.value), unit = Basic.normalizeUnits(x.un.value.trim());
       if (x.num.value.trim() === '' || !Number.isFinite(val)) { msg.hidden = false; msg.textContent = `Type a number for ${x.g.name}.`; x.num.focus(); return; }
       if (!unitOk(unit)) { msg.hidden = false; msg.textContent = `iCalPad does not know the unit "${unit}" for ${x.g.name}.`; x.un.focus(); return; }
+      if (unit !== x.g.unit && !sameKind(unit, x.g.unit)) { msg.hidden = false; msg.textContent = `${unit || 'No unit'} is not the same kind of unit as ${x.g.unit || 'no unit'} for ${x.g.name}.`; x.un.focus(); return; }
       if (val !== x.g.value || unit !== x.g.unit) edits.push({ name: x.g.name, value: val, unit });
     }
     closeEditor(t);
@@ -7016,13 +7176,14 @@ function openEditor(t) {
 }
 /** Rebuild the latest worksheet with values typed into its editor, starting from the page as it is now. */
 function rebuildWith(t, edits) {
-  const before = readBack(t), form = JSON.parse(JSON.stringify(before.form));
-  for (const e of edits) { const g = form.items.find(i => i.type === 'given' && i.name === e.name); if (g) { g.value = e.value; g.unit = e.unit; } }
-  const checked = Basic.check(form), changed = Basic.changes(before.form, checked.form);
-  if (!changed.length) { toast('No values were changed.'); return; }
+  const before = readBack(t), form = JSON.parse(JSON.stringify(before.form)), gone = [];
+  for (const e of edits) { const g = form.items.find(i => i.type === 'given' && i.name === e.name); if (g) { g.value = e.value; g.unit = e.unit; } else gone.push(e.name); }
+  if (gone.length) toast(`${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} no longer on the page, so ${gone.length === 1 ? 'that value was' : 'those values were'} not used.`);
+  const checked = Basic.check(form, { hidden: hiddenUnits(t.group) }), changed = Basic.changes(before.form, checked.form);
+  if (!changed.length) { if (!gone.length) toast('No values were changed.'); return; }
   const v = botMsg(), handEdits = t.form ? Basic.changes(t.form, before.form) : [];
-  const b = buildForm(checked.form, t);
-  const nt = { kind: 'basic', v, log: b.log, done: false, group: b.group, ids: b.ids, form: b.form, request: '', picture: false, fresh: false, edit: true, changed, dropped: checked.dropped, notes: checked.notes, handEdits, lost: before.lost.length,
+  const b = buildForm(checked.form, t, before.kept);
+  const nt = { kind: 'basic', v, log: b.log, done: false, group: b.group, ids: b.ids, srcs: b.srcs, form: b.form, kept: before.kept.length, request: '', picture: false, fresh: false, edit: true, changed, dropped: checked.dropped, notes: checked.notes, handEdits, lost: before.lost.length,
     prevForm: before.form, builtForm: t.form, baseSources: t.sources };
   addUndo(nt); report(nt); Cmd.flash(b.ids); refreshHints();
 }
