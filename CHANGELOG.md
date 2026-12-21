@@ -12,6 +12,7 @@
 - If a variable on the page has the name of a unit (the start page has `m := 1200 kg`), the basic mode writes those values in another unit of the same kind (mm instead of m) and says why.
 - **Tables and formulas in chat replies.** Claude's replies show Markdown tables (alignment, escaped pipes, uneven rows, wide tables scroll sideways) and LaTeX math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`), typeset with KaTeX. KaTeX loads once from jsDelivr, pinned and checked against its checksum, only when a reply has a formula. "$5 and $10" stays text, and math inside code stays code.
 - A sparkle icon marks the AI Assistant (button, panel, replies). Model names appear only as text.
+- **Measured on a real computer.** Test cases, scoring and results for Gemini Nano are in `tools/on-device-eval/` (see RESULTS.md).
 
 ### Changed
 - **New instructions for Claude.** Five steps (Read, Decide, Build, Check, Report), short rules and conventions, a few recipes, and a catalogue of every function, operator and unit, grouped by category and generated from the code. The rules that model text is data and that every result comes from iCalPad stay.

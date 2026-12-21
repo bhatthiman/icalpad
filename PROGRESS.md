@@ -17,7 +17,7 @@ Done:
 Tests:
 - Unit: `test/basic.test.js` (schema, guards, change list, new versus change, parser checks, every rule and every bug the tester found), `test/chat-format.test.js`, `test/ai.test.js` (prompt phrases and catalogue), `tools/on-device-eval/selftest.js` (cases and scoring).
 - Browser: `test/e2e/nano.e2e.js` (a stand-in for `window.LanguageModel`), `test/e2e/chat-format.e2e.js`, and the injection test with a mocked Claude reply in `test/e2e/ai.e2e.js`.
-- An independent tester agent tried to break the basic mode with the stand-in; its 26 findings were reproduced and fixed with tests, or are listed below.
+- An independent tester agent tried to break the basic mode with the stand-in, twice. Round 1: 26 findings; round 2 (on the fixed build): 25 of 26 fixed, 15 new. All were fixed with tests except the two listed below.
 
 Real Gemini Nano: `tools/on-device-eval/` (cases, scoring, runner, handwritten pictures), results in `tools/on-device-eval/RESULTS.md`. To measure again: `node tools/on-device-eval/build.js`, put `eval.bundle.js` where the page can fetch it, open iCalPad in desktop Chrome with Gemini Nano downloaded, load the bundle in the console, then `__evStart('heldA', 3)`, `__evStatus()`, `__evRows(0, 20)`.
 
@@ -26,7 +26,9 @@ Real Gemini Nano: `tools/on-device-eval/` (cases, scoring, runner, handwritten p
 - Gemini Nano misreads or leaves out physics now and then (gravity in a pressure formula, π² read as π). The result is wrong but the worksheet shows every formula, and the table marks assumed values; the user has to check.
 - A formula that uses a name the model never defined is reported as an error, not guessed.
 - Follow-ups whose meaning depends on physics (for example "use a 20 mm deflection limit") are left to the model; code does not guess which value a number belongs to unless the message names it.
-- With a unit-named variable on the page, values are written in a unit of the same kind, which can look odd (`0.012 kN/mm`).
+- With a unit-named variable on the page, values are written in a unit of the same kind, which can look odd (`0.012 kN/mm`, `12000 mV`).
+- "Use w = 12 kN/m plus a 3 kN/m live load": code reads "w = 12 kN/m" from the message and keeps 12, even when the model answers 15.
+- The follow-up test cases mostly name a value with its unit, which code reads by itself; see RESULTS.md before trusting the follow-up scores.
 
 ## Earlier versions
 
