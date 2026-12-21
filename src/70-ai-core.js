@@ -47,6 +47,13 @@ function scrub(text, key) {
   return s.replace(/sk-ant-[A-Za-z0-9_\-]{6,}/g, '[hidden key]');
 }
 const looksLikeKey = k => /^sk-ant-[A-Za-z0-9_\-]{20,}$/.test(String(k || '').trim());
+/* iCalPad never offered OpenRouter, but Nodal (on the same site, so the same browser storage) did for a while.
+   Remove anything under iCalPad's own names that such a sign-in could have left: a key, a provider, a model, an unfinished sign-in. */
+const OPENROUTER_KEYS = { local: ['icalpad.ai.orKey', 'icalpad.ai.provider', 'icalpad.ai.orModel'], session: ['icalpad.ai.pkce', 'icalpad.ai.orKey'] };
+function forgetOpenRouter(local, session) {
+  for (const k of OPENROUTER_KEYS.local) { try { local && local.removeItem(k); } catch (e) { /* storage blocked */ } }
+  for (const k of OPENROUTER_KEYS.session) { try { session && session.removeItem(k); } catch (e) { /* storage blocked */ } }
+}
 
 // ---------- errors ----------
 class AIError extends Error { constructor(kind, message, extra) { super(message); this.kind = kind; Object.assign(this, extra || {}); } }
@@ -384,8 +391,36 @@ function undoTurn(doc, log) {
 }
 
 // ---------- the syntax guide and system prompt, generated from the running code ----------
+/* One line for each function the engine knows, by category. The guide below lists every name in Core.FN and Core.NF;
+   a name missing here still appears (under "Other"), and a test checks that none is missing. */
+const CATALOGUE = [
+  ['Roots, powers and logarithms', [['sqrt(x)', 'square root'], ['cbrt(x)', 'cube root'], ['root(x, n)', 'n-th root'], ['exp(x)', 'e to the power x'], ['ln(x)', 'natural logarithm'], ['log(x)', 'base-10 logarithm; log(x, b) for base b']]],
+  ['Trigonometry (radians, or angles in deg)', [['sin(x)', 'sine'], ['cos(x)', 'cosine'], ['tan(x)', 'tangent'], ['sec(x)', 'secant'], ['csc(x)', 'cosecant'], ['cot(x)', 'cotangent'], ['asin(x)', 'inverse sine'], ['acos(x)', 'inverse cosine'], ['atan(x)', 'inverse tangent'], ['atan2(y, x)', 'angle of the point (x, y); `atan2(1, 1) = deg` gives 45 deg'],
+    ['sinh(x)', 'hyperbolic sine'], ['cosh(x)', 'hyperbolic cosine'], ['tanh(x)', 'hyperbolic tangent'], ['asinh(x)', 'inverse hyperbolic sine'], ['acosh(x)', 'inverse hyperbolic cosine'], ['atanh(x)', 'inverse hyperbolic tangent']]],
+  ['Rounding and parts of numbers', [['abs(x)', 'absolute value (keeps units)'], ['sign(x)', '-1, 0 or 1'], ['round(x, n)', 'round to n decimals (n optional)'], ['floor(x)', 'round down'], ['ceil(x)', 'round up'], ['mod(a, b)', 'remainder'], ['factorial(n)', 'n!, also written n!'], ['erf(x)', 'error function']]],
+  ['Choosing and logic', [['min(a, b, …)', 'smallest'], ['max(a, b, …)', 'largest'], ['if(cond, a, b)', 'a when cond is true, else b'], ['and(p, q)', 'both true'], ['or(p, q)', 'either true'], ['not(p)', 'not true']]],
+  ['Calculus and series', [['diff(f, x)', 'derivative; diff(f, x, n) for the n-th'], ['int(f, x)', 'antiderivative; int(f, x, a, b) for a definite integral'], ['limit(f, x, a)', 'limit as x goes to a'], ['taylor(f, x, a, n)', 'Taylor series about a, to order n'],
+    ['sum(f, k, a, b)', 'sum of f for k from a to b'], ['prod(f, k, a, b)', 'product of f for k from a to b']]],
+  ['Equations', [['solve(eq, x)', 'exact solutions of an equation; solve([eq1, eq2], [x, y]) for a system'], ['nsolve(eq, x, x0)', 'a numeric root near x0'], ['lhs(eq)', 'left side of an equation'], ['rhs(eq)', 'right side of an equation'], ['subs(f, x, a)', 'put a in place of x'],
+    ['dsolve(ode, y(x), x)', 'solve a differential equation (advanced solver)']]],
+  ['Algebra', [['expand(f)', 'multiply out'], ['factor(f)', 'factor'], ['simplify(f)', 'simplify'], ['ratsimp(f)', 'simplify a ratio of polynomials'], ['collect(f, x)', 'group terms by powers of x'], ['coeffs(f, x)', 'coefficients of a polynomial in x, lowest power first'],
+    ['numer(f)', 'numerator'], ['denom(f)', 'denominator'], ['apart(f, x)', 'partial fractions (advanced solver)'], ['float(f)', 'decimal value'], ['laplace(f, t, s)', 'Laplace transform (advanced solver)'], ['ilaplace(F, s, t)', 'inverse Laplace transform (advanced solver)']]],
+  ['Matrices and vectors', [['transpose(A)', 'transpose, also A^T'], ['det(A)', 'determinant'], ['inv(A)', 'inverse'], ['identity(n)', 'n by n identity'], ['zeros(m, n)', 'm by n zeros'], ['rows(A)', 'number of rows'], ['cols(A)', 'number of columns'], ['trace(A)', 'sum of the diagonal'],
+    ['lsolve(K, F)', 'solve K u = F'], ['dot(u, v)', 'dot product'], ['cross(u, v)', 'cross product'], ['norm(v)', 'length of a vector'], ['eigenvals(A)', 'eigenvalues'], ['eigenvecs(A)', 'eigenvectors'], ['index(v, i)', 'entry i, also v[i] (counted from 1)']]],
+];
+/* Units grouped by what they measure, from the engine's own dimension vectors. */
+const UNIT_GROUPS = [['Length', '1,0,0'], ['Area', '2,0,0'], ['Volume', '3,0,0'], ['Mass', '0,1,0'], ['Time', '0,0,1'], ['Frequency and speed of rotation', '0,0,-1'], ['Force', '1,1,-2'], ['Force per length', '0,1,-2'], ['Pressure and stress', '-1,1,-2'], ['Density and unit weight', '-2,1,-2|-3,1,0'], ['Energy and moment', '2,1,-2'], ['Power', '2,1,-3'], ['Speed', '1,0,-1'], ['Acceleration', '1,0,-2']];
+function unitCatalogue() {
+  const units = Object.keys(Core.UNITS).concat(['deg']), dimsOf = u => { try { const d = Core.unitInfo(u).d; return d.slice(0, 3).join(',') + (d.slice(3).some(x => x) ? ':' + d.slice(3).join(',') : ''); } catch (e) { return '?'; } };
+  const byDim = new Map(); for (const u of units) { const d = dimsOf(u); if (!byDim.has(d)) byDim.set(d, []); byDim.get(d).push(u); }
+  const out = [], used = new Set();
+  for (const [name, ds] of UNIT_GROUPS) { const list = ds.split('|').flatMap(d => byDim.get(d) || []); if (list.length) { out.push(`- ${name}: ${list.join(' ')}`); list.forEach(u => used.add(u)); } }
+  const rest = units.filter(u => !used.has(u));
+  if (rest.length) out.push(`- Other (angle, electricity, temperature, amount, light): ${rest.join(' ')}`);
+  return out;
+}
 function syntaxGuide() {
-  const out = ['# iCalPad syntax (generated from the code that runs this page)', '',
+  const out = ['# iCalPad syntax and catalogue (generated from the code that runs this page)', '',
     '## Block types for add_block',
     '- heading: one short line. level 1, 2 or 3.',
     '- text: one or two plain sentences. Math inside $ signs is typeset, for example $M_u$.',
@@ -394,21 +429,36 @@ function syntaxGuide() {
     '- result: an expression ending with `=` (number), `= unit` (number in that unit) or `->` (exact symbolic answer, optionally followed by a keyword such as simplify, expand, factor, float). iCalPad fills in the answer.',
     '- equation: a relation shown as written, such as `x^2 + 3 = 7` or `M = w*L^2/8`. If the left side is a single name with no value yet, iCalPad also defines it. A comparison (`<=`, `>=`, `<`, `>`) gets an OK or NG stamp.',
     '- image: a source picture from this chat (content is its image_ref). Same as attach_source_image.',
-    '', '## Rules',
+    '', '## Rules of the language',
     '- One statement per math block. Blocks are read top to bottom, then left to right; a name must be defined above where it is used.',
     '- Names: letters, digits, underscores for subscripts (M_max, sigma_y), and a trailing prime (fc\'). Greek letters are written as words (alpha, beta, sigma, phi, rho, epsilon, theta).',
-    '- Multiplication can be implicit between a number and a unit (20 kN/m) but write * between names (w*L^2).',
+    '- A name that is also a unit (m, g, s, N, J, W, V, K, ft, in, …) hides that unit in every line below it. Use another name, such as m_1 for a mass when meters are used.',
     '- LaTeX input is accepted on a math line (for example \\frac{w L^2}{8} =).',
-    '- Units attach to numbers: 20 kN/m, 4 ksi, 9.81 m/s^2. Mixed units are converted automatically.',
+    '', '## Operators',
+    '- `+  -  *  /` arithmetic. `^` power (also `**`). `( )` grouping.',
+    '- Implicit multiplication: between a number and a unit (`20 kN/m`), and between names separated by a space (`w L^2`). Write `*` when in doubt.',
+    '- `!` factorial (`5!`). There is no percent sign: write `/100`.',
+    '- `:=` define. `=` at the end shows a number; `= unit` converts; `->` gives an exact answer.',
+    '- Comparisons `<=  >=  <  >  =  !=` (also `≤ ≥ ≠`). A comparison on its own line is stamped OK or NG.',
+    '- `[a, b; c, d]` matrix: commas between entries, semicolons between rows. `v[i]` one entry, counted from 1. `A^T` transpose.',
+    '- Accepted as typed: `×  ·  ÷  −  →  ≤  ≥  ≠`.',
   ];
   for (const [h, rows] of HELP) {
     if (/working on the page/i.test(h)) continue;
     out.push('', '## ' + h); for (const [c, d] of rows) out.push(`- \`${c}\`: ${d}`);
   }
-  out.push('', '## Functions', Object.keys(Core.FN).concat(Object.keys(Core.NF)).filter((v, i, a) => a.indexOf(v) === i).join(', '));
-  out.push('', '## Operations that bind a variable', Object.keys(Core.BIND).join(', '));
-  out.push('', '## Units', Object.keys(Core.UNITS).concat(['deg']).join(', '));
-  out.push('', '## Constants', 'pi, e, inf, i (imaginary unit), g (standard gravity, a unit)');
+  const known = Object.keys(Core.FN).concat(Object.keys(Core.NF)).filter((v, i, a) => a.indexOf(v) === i), listed = new Set();
+  out.push('', '## Functions by category (every function the engine knows)');
+  for (const [cat, fns] of CATALOGUE) {
+    const rows = fns.filter(([sig]) => known.includes(sig.split('(')[0]));
+    if (!rows.length) continue;
+    out.push('', '### ' + cat); for (const [sig, d] of rows) { out.push(`- \`${sig}\`: ${d}`); listed.add(sig.split('(')[0]); }
+  }
+  const other = known.filter(n => !listed.has(n));
+  if (other.length) out.push('', '### Other', ...other.map(n => `- \`${n}(…)\``));
+  out.push('', '## Operations that bind a variable', Object.keys(Core.BIND).map(n => `\`${n}\``).join(', '));
+  out.push('', '## Units by what they measure', ...unitCatalogue());
+  out.push('', '## Constants', '- `pi`, `e`, `inf`, `i` (imaginary unit), and `g` (standard gravity, 9.80665 m/s^2, a unit)');
   return out.join('\n');
 }
 const MODE_TEXT = {
@@ -497,12 +547,6 @@ async function runTurn({ fetchFn, key, model, messages, content, exec, signal, o
   return { usage, calls: Math.min(calls, MAX_TOOL_CALLS), stop, limitHit };
 }
 
-// ---------- safe rendering of model text ----------
-/* Model text is untrusted. It is escaped first (Core.mdToHtml escapes before adding its own markup), so tags in it stay text. */
-function renderSafe(text) {
-  const src = String(text == null ? '' : text).replace(/[\u0001\u0002]/g, '').replace(/`[^`\n]+`/g, m => m.replace(/\*/g, '\u0001').replace(/\$/g, '\u0002'));   // keep * and $ inside code as typed
-  return Core.mdToHtml(src).replace(/\u0001/g, '*').replace(/\u0002/g, '$');
-}
 function fmtUsage(u) {
   const f = n => Number(n || 0).toLocaleString('en-US');
   return `Tokens: ${f(u.input + u.cacheRead + u.cacheWrite)} in${u.cacheRead ? ` (${f(u.cacheRead)} cached)` : ''}, ${f(u.output)} out, ${u.requests} ${u.requests === 1 ? 'request' : 'requests'}`;
@@ -510,6 +554,6 @@ function fmtUsage(u) {
 /* Counts pages in a PDF without a PDF library (an estimate). */
 function pdfPages(bytes) { let s = ''; const n = Math.min(bytes.length, 8e6); for (let i = 0; i < n; i += 65536) s += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(n, i + 65536))); return (s.match(/\/Type\s*\/Page(?![s\w])/g) || []).length; }
 
-return { withCacheMark, MODELS, DEFAULT_MODEL, MAX_TOOL_CALLS, MAX_TOKENS, API_URL, API_VERSION, TOOLS, KeyStore, scrub, looksLikeKey, AIError, httpError, sseParser, assembler, readStream, request, runTurn,
-  Executor, undoTurn, checkContent, literalQty, blockType, blockContent, syntaxGuide, systemPrompt, snapshot, userContent, renderSafe, fmtUsage, pdfPages, MODE_TEXT, SYSTEM_MD };
+return { withCacheMark, MODELS, DEFAULT_MODEL, MAX_TOOL_CALLS, MAX_TOKENS, API_URL, API_VERSION, TOOLS, KeyStore, scrub, looksLikeKey, forgetOpenRouter, OPENROUTER_KEYS, AIError, httpError, sseParser, assembler, readStream, request, runTurn,
+  Executor, undoTurn, checkContent, literalQty, blockType, blockContent, syntaxGuide, systemPrompt, snapshot, userContent, fmtUsage, CATALOGUE, pdfPages, MODE_TEXT, SYSTEM_MD };
 })();

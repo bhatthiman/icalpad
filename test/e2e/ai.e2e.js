@@ -48,7 +48,7 @@ const tu = (tool, input) => ({ tool, input });
   ok(api.length === 0, 'no request to Anthropic while using the page normally');
   await p.click('#b-ai'); await p.waitForTimeout(200);
   ok(await p.isVisible('#ai-key') && api.length === 0, 'opening the panel asks for a key and sends nothing');
-  ok((await p.textContent('.aip')).includes('Your messages, images and the current worksheet are sent to Anthropic using your own API key. Usage is billed to your Anthropic account.'), 'shows the privacy note');
+  ok((await p.textContent('.aip')).includes('With Claude, your messages, images and the current worksheet are sent to Anthropic using your own API key. Usage is billed to your Anthropic account.'), 'shows the privacy note');
   ok(await p.getAttribute('.aip-setup a', 'href') === 'https://console.anthropic.com', 'links to console.anthropic.com');
   ok(!(await p.isChecked('#ai-rem')), 'Remember key is off by default');
   const models = await p.$$eval('#ai-model option', o => o.map(x => x.value));
@@ -193,7 +193,7 @@ const tu = (tool, input) => ({ tool, input });
   await sendMsg('hello'); await idle();
   bot = await lastBot();
   ok(/401/.test(bot.err) && /Check the key/.test(bot.err) && !bot.err.includes(KEY), '401 shows a clear message without the key', bot);
-  ok(await p.isVisible('.am.bot:last-child .err >> text=Open assistant settings'), '401 offers the settings');
+  ok(await p.isVisible('.am.bot:last-child .err >> text=Open AI Assistant settings'), '401 offers the settings');
 
   // ---------- 429, then success ----------
   script = [err(429, 'rate_limit_error', 'Too many requests', { 'retry-after': '1' }), sse([{ text: 'Back again.' }])];
@@ -216,6 +216,37 @@ const tu = (tool, input) => ({ tool, input });
   rg = await regions();
   ok(/Stopped/.test(bot.err) && rg.length === nBefore + 1 && !rg.some(r => r.src === 'zz := 1'), 'Stop ends the request; nothing from it reaches the page', [bot, rg.length, nBefore]);
   ok(rg.some(r => r.src === 'user_typed := 7'), 'the page could be edited while the assistant worked');
+
+  // ---------- the reply is drawn as tables and formulas, and nothing in it runs ----------
+  {
+    // KaTeX's pinned jsDelivr files are answered from the local npm copy (no network), so its integrity check still runs.
+    const fs = require('fs'); let KD = null;
+    for (const d of [() => path.dirname(require.resolve('katex/package.json')), () => '/opt/npm-tools/node_modules/katex']) { try { const x = d(); if (fs.existsSync(path.join(x, 'dist', 'katex.min.js'))) { KD = x; break; } } catch (e) { /* next */ } }
+    if (KD) await p.route('https://cdn.jsdelivr.net/npm/katex@0.16.47/**', r => { const rel = r.request().url().split('/katex@0.16.47/')[1].split(/[?#]/)[0]; const f = path.join(KD, rel); if (!/^dist\/[\w./-]+$/.test(rel) || !fs.existsSync(f)) return r.fulfill({ status: 404, body: '' }); return r.fulfill({ status: 200, headers: { 'content-type': rel.endsWith('.js') ? 'application/javascript' : rel.endsWith('.css') ? 'text/css' : 'font/woff2', 'access-control-allow-origin': '*' }, body: fs.readFileSync(f) }); });
+    const reply = ['Here are the values:', '', '| Quantity | Value | Formula |', '|:--|--:|:-:|', '| $M_{max}$ | 54 kN·m | $\\frac{wL^2}{8}$ |', '| a \\| b | **bold** | `x*y` |', '| short row |',
+      '', 'Display: $$\\delta = \\frac{5 w L^4}{384 E I}$$ and \\(x^2\\) inline.', '', 'Prices: $5 and $10 stay text.',
+      '', '<img src=x onerror="window.__pwned=1"> <script>window.__pwned=1</script> [link](javascript:window.__pwned=1) <iframe src="javascript:window.__pwned=1"></iframe>',
+      '', '$\\href{javascript:window.__pwned=1}{x}$ and $\\url{javascript:alert(1)}$', '', '`<b onmouseover=1>code</b>` and https://example.com'].join('\n');
+    script = [sse([{ text: reply }])];
+    await sendMsg('show me a table'); await idle();
+    if (KD) await p.waitForFunction(() => document.querySelectorAll('.am.bot:last-child .katex').length >= 3, null, { timeout: 8000 }).catch(() => {});
+    await p.waitForTimeout(300);
+    const r = await p.evaluate(() => {
+      const m = [...document.querySelectorAll('.am.bot')].pop(), tx = m.querySelector('.tx');
+      const attrs = [...tx.querySelectorAll('*')].flatMap(e => [...e.attributes].map(a => a.name)).filter(n => /^on|^href$|^src$|^srcdoc$|^xlink:href$/i.test(n));
+      const th = [...tx.querySelectorAll('table th')].map(e => [e.textContent.trim(), getComputedStyle(e).textAlign]);
+      return { pwned: window.__pwned, bad: tx.querySelectorAll('img, script, iframe, a, object, embed').length, attrs, th, rows: tx.querySelectorAll('table tbody tr').length,
+        cell: (tx.querySelectorAll('table tbody tr')[1] || {}).textContent, katex: tx.querySelectorAll('.katex').length, text: tx.textContent, strong: tx.querySelectorAll('table strong').length, code: [...tx.querySelectorAll('code')].map(c => c.textContent) };
+    });
+    ok(r.pwned === undefined && r.bad === 0 && r.attrs.length === 0, 'nothing in a reply runs or passes through as HTML (img, script, iframe, links, javascript: in TeX)', r);
+    ok(r.th.length === 3 && r.th[1][1] === 'right' && r.th[2][1] === 'center' && r.rows === 3 && /a \| b/.test(r.cell) && r.strong === 1, 'a pipe table: alignment, escaped pipe, uneven rows, inline formatting', r.th);
+    ok(/\$5 and \$10 stay text/.test(r.text), '"$5 and $10" stays text');
+    ok(r.code.includes('<b onmouseover=1>code</b>') && r.code.includes('x*y'), 'code stays code, as typed', r.code);
+    ok(/<img src=x onerror/.test(r.text) && /javascript:window.__pwned=1/.test(r.text), 'the injection attempts show as plain text');
+    if (KD) ok(r.katex >= 4, 'formulas are drawn by KaTeX', r.katex);
+    await p.screenshot({ path: '/tmp/claude-reply-light.png' });
+    await p.emulateMedia({ colorScheme: 'dark' }); await p.waitForTimeout(150); await p.screenshot({ path: '/tmp/claude-reply-dark.png' }); await p.emulateMedia({ colorScheme: 'light' });
+  }
 
   // ---------- Forget key, remember key ----------
   await p.click('.aip [data-a="settings"]'); await p.click('#ai-forget'); await p.waitForTimeout(50);

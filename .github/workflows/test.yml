@@ -6,20 +6,23 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Engine, examples, fuzz and assistant unit tests
+      - name: Test-only packages (KaTeX to check the pinned files' SRI values; Playwright). One install, so neither is pruned.
+        run: npm i --no-save katex@0.16.47 playwright@1
+      - name: Engine, examples, fuzz, assistant, basic-mode and chat-format unit tests
         run: npm test
       - name: The built page is up to date
         run: git diff --exit-code index.html
-      - name: Browser tests (Anthropic API mocked, no network calls)
+      - name: Browser tests (Anthropic API mocked, Chrome's Prompt API replaced by a stand-in, no network calls)
         run: |
-          npm i --no-save playwright@1
           npx playwright install --with-deps chromium
           node build.js
           timeout 300 node test/e2e/ai.e2e.js
           timeout 300 node test/e2e/app.e2e.js
+          timeout 300 node test/e2e/nano.e2e.js
+          timeout 300 node test/e2e/chat-format.e2e.js
