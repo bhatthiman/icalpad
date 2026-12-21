@@ -88,6 +88,21 @@ Round 1 (first rules), dev, per case: T1 3/3, T2 2/3, T8 0/3, T10 0/3, T11 2/3, 
 - A rule that replaced an undefined name with the only unused value was tried and removed: the independent tester showed it can silently use the wrong value.
 - After round 2: a value computed from itself (`v := v·1609.34/3600`, `F := F`) is left out (from held-out B), and "make the beam 7.5 m long" is read when there is one length (from the tester's report, after B's failure had been seen).
 
+## Live run on hse95.github.io (2026-12-21)
+
+On the live site in Sam's Chrome, with the handwritten beam sketch (`images/beam.png`) and four follow-ups. Every number checked by hand. Sam's own worksheet and settings were saved first and put back afterwards.
+
+| Message | Gemini Nano + iCalPad | By hand | Time |
+|---|---|---|---|
+| (sketch: w = 15 kN/m, L = 5 m, M = w L² / 8) | read w = 15 kN/m and L = 5 m from the picture; M = 46.875 kN·m | 15 × 5² / 8 = 46.875 | 16.6 s (first answer) |
+| Make the span 6 m | L: 5 m → 6 m; M = 67.5 kN·m | 15 × 6² / 8 = 67.5 | 3.4 s |
+| Increase the load by 5 kN/m | w: 15 → 20 kN/m; M = 90 kN·m | 20 × 6² / 8 = 90 | 7.1 s |
+| Show the moment in kip*ft | M = 66.3806 kip·ft | 90 / 1.355818 = 66.3806 | 5.1 s |
+| Also find the end shear V = wL/2 | **1.2.0: wrong.** Gemini Nano wrote V as a value of 2 kN (the 2 of "/2"). | 20 × 6 / 2 = 60 | 5.3 s |
+| the same, on 1.2.1 after a reload | V := w·L/2 = 60 kN | 60 | 16.0 s (first answer after the reload) |
+
+1.2.1 uses the formula a follow-up message gives (`V = wL/2`), whatever the model does with it. The run also showed two wording problems, fixed in 1.2.1: a value changed by the message was marked "assumed", and a result shown in another unit was listed as one line removed and one added.
+
 ## Running it again
 
 `node tools/on-device-eval/build.js` writes `eval.bundle.js` and `rescore.bundle.js`. Put them where the page can fetch them (for example a temporary branch, then raw.githubusercontent.com), open iCalPad in desktop Chrome with Gemini Nano downloaded, and in the console load the bundle with `(0, eval)(await (await fetch(url)).text())`, then `__evStart('heldA', 3)`, `__evStatus()`, `__evRows(0, 20)`, `__evFailures('heldA')`.
