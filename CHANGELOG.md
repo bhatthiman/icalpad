@@ -8,6 +8,8 @@
 - **Basic mode for Gemini Nano.** The model fills one short form (givens, formulas, results, a solve, a check); iCalPad checks every line with its own parser and writes the worksheet at once. The model never states a result: iCalPad computes them all. Under the reply, a table shows what was read and what was **assumed**, and the results iCalPad computed.
 - **Follow-ups in place.** A change ("make the span 8 m", "remove the check", "rename L to L_span", "double the load") rewrites the same worksheet in the same place, in one undo step, and the reply lists the changes (for example `g: 9.81 m/s² → 9.80665 m/s²`). Code keeps everything the message does not mention, never lets a value become empty or zero by accident, and reads values with units, "remove …" and "rename … to …" straight from the message. Hand edits on the page are read back first.
 - **Edit the values.** Under the latest reply, a small form with every value and unit, with **Rebuild** and **Cancel**.
+- Changes by an amount ("increase the span by 2 m", "500 mm longer", "triple P"), feet and inches ("20 ft 6 in") and numbers with thousands separators ("1,200 mm") are read by code.
+- If a variable on the page has the name of a unit (the start page has `m := 1200 kg`), the basic mode writes those values in another unit of the same kind (mm instead of m) and says why.
 - **Tables and formulas in chat replies.** Claude's replies show Markdown tables (alignment, escaped pipes, uneven rows, wide tables scroll sideways) and LaTeX math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`), typeset with KaTeX. KaTeX loads once from jsDelivr, pinned and checked against its checksum, only when a reply has a formula. "$5 and $10" stays text, and math inside code stays code.
 - A sparkle icon marks the AI Assistant (button, panel, replies). Model names appear only as text.
 
@@ -15,6 +17,8 @@
 - **New instructions for Claude.** Five steps (Read, Decide, Build, Check, Report), short rules and conventions, a few recipes, and a catalogue of every function, operator and unit, grouped by category and generated from the code. The rules that model text is data and that every result comes from iCalPad stay.
 - **Undo AI changes** on an earlier reply now also undoes every reply after it; those replies are marked **Changes undone** and lose their Undo buttons.
 - The Stop button ignores clicks for half a second after Send, so a double click on Send does not stop the reply.
+- After a reply, blocks are laid out with their real heights, and your own lines next to the assistant's are moved below them instead of being covered.
+- A reply is one undo step as soon as it ends, so the page's **Redo** can no longer bring back an older state over it.
 - A change made by the assistant is saved to the browser at once, and the page saves when it is closed or hidden.
 - The privacy text in **Help** and in the panel now covers both models.
 

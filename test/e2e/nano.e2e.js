@@ -382,6 +382,41 @@ function standIn(avail) {
     await ctx.close();
   }
   {
+    // second round: compact layout, kept line in its place, undo with nothing on the page, no polling for Claude
+    const { p, ctx, errs } = await open('available');
+    await chooseNano(p); await p.click('#ai-nback');
+    await p.evaluate(() => { const S = window.iCalPad.state; S.doc.regions.slice().forEach(r => window.iCalPad.cmd.remove(r.id)); });
+    await say(p, 'Simply supported beam: w = 12 kN/m, span L = 6 m, E = 200 GPa. Find M_max and the deflection, and check it against L/360.'); await idle(p);
+    await p.evaluate(() => { const C = window.iCalPad.cmd, g = window.iCalPad.state.doc.regions.filter(r => r.ag); for (const [k, src] of [[1, 'own_a := 1'], [4, 'own_b := 2'], [7, 'own_c := 3']]) C.add({ type: 'math', src }, g[k].id); });
+    await say(p, 'Also show the end shear V = wL/2'); await idle(p);
+    const ys = await p.evaluate(() => { const R = window.iCalPad.state.doc.regions, el = id => document.querySelector(`[data-id="${id}"]`); return ['own_a := 1', 'own_b := 2', 'own_c := 3'].map(s => R.find(r => r.src === s)).map(r => r.y); });
+    ok(ys[0] < ys[1] && ys[1] < ys[2] && ys[2] - ys[0] < 160, 'your own lines moved below the worksheet stay in order, without big gaps', ys);
+    // a line that cannot be read, after a reload, stays in its place among the new lines and joins the worksheet
+    await p.reload(); await p.waitForTimeout(500); await p.click('#b-ai'); await p.waitForTimeout(150);
+    await p.evaluate(() => { const rg = window.iCalPad.state.doc.regions.find(r => r.src === 'E := 200 GPa'); window.iCalPad.cmd.edit(rg.id, { src: 'E := 210 GPa +* (' }); });
+    await say(p, 'set w to 30 kN/m'); await idle(p);
+    let order = await p.evaluate(() => window.iCalPad.state.doc.regions.filter(r => r.ag).map(r => r.src));
+    ok(order.indexOf('E := 210 GPa +* (') > order.indexOf('L := 6 m') && order.indexOf('E := 210 GPa +* (') < order.findIndex(x => /^delta :=/.test(x)), 'the kept line stays in its place, above the lines that use it', order);
+    await p.evaluate(() => { const rg = window.iCalPad.state.doc.regions.find(r => r.src === 'E := 210 GPa +* ('); window.iCalPad.cmd.edit(rg.id, { src: 'E := 210 GPa' }); });
+    await say(p, 'set w to 20 kN/m'); await idle(p);
+    const ask = (await nano(p)).asked.slice(-1)[0];
+    ok(/"name":"E","value":210/.test(ask) && (await regions(p)).filter(x => x.ag && x.err).length === 0, 'once fixed, it is part of the worksheet again: the model sees it and nothing fails', ask.slice(0, 300));
+    // "Undo AI changes" when the page's own Undo already took the changes back
+    await say(p, 'Make the span 8 m'); await idle(p);
+    await p.evaluate(() => document.querySelector('.am.bot:last-child [data-undo]').click()); await p.waitForTimeout(150);
+    await p.click('#b-undo'); await p.waitForTimeout(200);
+    const before = (await regions(p)).filter(x => x.ag).map(x => x.src).join('|');
+    await p.evaluate(() => { const u = [...document.querySelectorAll('.am.bot [data-undo]')].filter(b => !b.hidden && !b.disabled); u[u.length - 1].click(); }); await p.waitForTimeout(150);
+    ok((await regions(p)).filter(x => x.ag).map(x => x.src).join('|') === before || (await p.textContent('.toast')).includes('nothing to undo'), 'when there is nothing left to undo, the reply says so instead of claiming it undid something');
+    // choosing Claude stops asking Chrome about a download
+    await p.evaluate(() => { window.__nano.availability = 'downloading'; });
+    await p.click('[data-a="settings"]'); await p.waitForTimeout(300);
+    await p.selectOption('#ai-engine', 'claude'); const c0 = (await nano(p)).checks; await p.waitForTimeout(11000);
+    ok((await nano(p)).checks === c0, 'with Claude chosen, Chrome is not asked about the download again', [c0, (await nano(p)).checks]);
+    ok(errs.length === 0, 'no page errors (second round)', errs);
+    await ctx.close();
+  }
+  {
     // availability() fails: Try again asks again, and never starts the download
     const { p, ctx } = await open('downloadable');
     await p.evaluate(() => { window.__nano.availThrow = true; });
@@ -390,6 +425,7 @@ function standIn(avail) {
     await p.evaluate(() => { window.__nano.availThrow = false; });
     await p.click('.aip-setup button:has-text("Try again")'); await p.waitForTimeout(300);
     ok((await nano(p)).creates === 0 && await p.isVisible('button:has-text("Download Gemini Nano (about 4 GB)")'), 'Try again after a failed check asks again and offers the Download button; nothing is downloaded');
+    ok(!(await p.textContent('.aip-setup')).includes('The last attempt failed'), 'and the old error is not shown above the Download button');
     await ctx.close();
   }
   {

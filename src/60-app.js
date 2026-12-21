@@ -1140,18 +1140,18 @@ const Cmd = {
   regions: () => S.doc.regions,
   region: id => region(id),
   results: () => S.results,
-  add(spec, afterId) {
-    const p = slotBelow(afterId);
+  add(spec, afterId, opt = {}) {
+    const p = slotBelow(afterId); if (opt.room === false) p.room = false;   // the caller lays the blocks out itself (stack)
     if (spec.type === 'text' && /^#/.test(spec.src || '') && S.doc.regions.length) p.y += 10;
     return insertRegion(spec, p);
   },
-  addAt(spec, x, y) { if (!FREE && S.doc.auto) flowPositions(); return insertRegion(spec, { x, y, room: true }); },   // where a replaced block was
+  addAt(spec, x, y, opt = {}) { if (!FREE && S.doc.auto) flowPositions(); return insertRegion(spec, { x, y, room: opt.room !== false }); },   // where a replaced block was
   edit(id, patch) { const rg = region(id); if (!rg) return null; Object.assign(rg, patch); rebuildRegion(rg); touch(); recalc(); fitCanvas(); return rg; },
-  move(id, afterId) {
+  move(id, afterId, opt = {}) {
     const rg = region(id), e = els.get(id); if (!rg) return null;
     const a = afterId && region(afterId);
     if (a) { rg.x = a.x; rg.y = a.y + els.get(a.id).offsetHeight + 6; } else { rg.x = 26; rg.y = 14; }
-    makeRoom(rg.x, rg.y, e.offsetHeight + 4, id); place(e, rg);
+    if (opt.room !== false) makeRoom(rg.x, rg.y, e.offsetHeight + 4, id); place(e, rg);
     S.doc.auto = false; sortRegions(); touch(); recalc(); fitCanvas(); return rg;
   },
   positions() { const p = {}; for (const r of S.doc.regions) p[r.id] = { x: r.x, y: r.y }; return p; },
@@ -1170,8 +1170,14 @@ const Cmd = {
     let y = null, left = Infinity, right = 0;
     for (const rg of mine) { const e = els.get(rg.id); if (y !== null && rg.y < y) { rg.y = y; place(e, rg); } y = rg.y + e.offsetHeight + 6; left = Math.min(left, rg.x); right = Math.max(right, rg.x + e.offsetWidth); }
     const top = mine[0].y, set = new Set(ids);
-    const hit = S.doc.regions.filter(r => !set.has(r.id) && r.y >= top - 6 && r.y < y && r.x < right && r.x + (els.get(r.id) ? els.get(r.id).offsetWidth : 0) > left);
-    if (hit.length) { const from = Math.min(...hit.map(r => r.y)), d = y + 8 - from; for (const r of S.doc.regions) if (!set.has(r.id) && r.y >= from) { r.y += d; place(els.get(r.id), r); } }
+    const hit = S.doc.regions.filter(r => !set.has(r.id) && r.y >= top - 6 && r.y < y && r.x < right && r.x + (els.get(r.id) ? els.get(r.id).offsetWidth : 0) > left).sort((a, b) => a.y - b.y || a.x - b.x);
+    if (hit.length) {
+      // The blocks it would cover go right below it, one under the other in their order; everything further down moves down as one.
+      const hitSet = new Set(hit.map(r => r.id)), below = S.doc.regions.filter(r => !set.has(r.id) && !hitSet.has(r.id) && r.y >= top - 6);
+      let y2 = y + 8;
+      for (const r of hit) { const e = els.get(r.id); r.y = y2; place(e, r); y2 = r.y + e.offsetHeight + 6; }
+      if (below.length) { const from = Math.min(...below.map(r => r.y)); if (from < y2 + 8) { const d = y2 + 8 - from; for (const r of below) { r.y += d; place(els.get(r.id), r); } } }
+    }
     sortRegions(); touch(); fitCanvas();
   },
   flash(ids) {

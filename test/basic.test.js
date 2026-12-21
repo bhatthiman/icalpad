@@ -197,6 +197,27 @@ const follow = (cur, items, msg) => B.finishCorrection(cur, raw(items), msg).for
   ok(!long.form.items.some(i => i.name === 'b') && long.dropped.some(d => d.item.name === 'b'), 'a formula too long to keep is left out with a reason, not cut');
 }
 
+// ---------- second round of the tester's findings ----------
+{
+  const G = (f, n) => { const i = f.items.find(i => i.type === 'given' && i.name === n); return i ? `${i.value} ${i.unit}` : '-'; };
+  const mod = (n, v, u) => BEAM.items.map(i => i.name === n ? { ...i, value: v, unit: u || i.unit } : i);
+  ok(G(follow(BEAM, mod('w', 18), 'Increase the load by 50%'), 'w') === '18 kN/m' && G(follow(BEAM, BEAM.items, 'Increase the load by 50 percent'), 'w') === '18 kN/m', 'percent: 50 % more (and a right answer is kept)');
+  ok(G(follow(BEAM, mod('E', 180), 'Lower E by 10%'), 'E') === '180 GPa', 'percent: 10 % less');
+  ok(G(follow(BEAM, mod('L', 8), 'Add 2 m to the span'), 'L') === '8 m' && G(follow(BEAM, BEAM.items, 'Subtract 1 m from the span'), 'L') === '5 m', '"add 2 m to", "subtract 1 m from"');
+  ok(G(follow(BEAM, mod('L', 12), 'Increase L by a factor of 2'), 'L') === '12 m', '"by a factor of 2"');
+  ok(G(follow(BEAM, mod('L', 1200000, 'mm'), 'Set L to 1,200,000 mm'), 'L') === '1200000 mm', 'two thousands separators');
+  ok(G(follow(BEAM, mod('L', 4.5), 'Set L to 4,5 m'), 'L') === '4.5 m' && G(follow(BEAM, BEAM.items, 'Set w to 12, L to 7 m'), 'L') === '7 m', 'a decimal comma, but not a comma between values');
+  ok(G(follow(BEAM, BEAM.items, 'Make it 2 m longer'), 'L') === '8 m' && G(follow(BEAM, BEAM.items, 'Make the beam 2 m longer'), 'L') === '8 m', '"make it / the beam 2 m longer" with one length');
+  const gm = B.finishFirst(raw([I('given', { name: 'm_s', value: 500, unit: 'g' })]));
+  ok(lines(gm.form).includes('m_s := 500 gm') && B.normalizeUnits('a 500 g mass') === 'a 500 gm mass', 'g written by the model or the user is grams (gm); iCalPad\'s g is gravity', lines(gm.form));
+  const stuck = B.finishFirst(raw(BEAM.items), { hidden: new Set(['m', 'mm', 'cm', 'km']) });
+  ok(/Check the lines with m/.test(stuck.notes.join(' ')), 'a hidden unit with no free alternative is reported, not silent', stuck.notes);
+  const sin = B.finishCorrection(BEAM, raw(BEAM.items), 'rename L to sin');
+  ok(/sin is a function, constant or unit/.test(sin.notes.join(' ')), 'the reason a rename was refused is kept for the reply');
+  const h = follow(BEAM, BEAM.items, 'Change the heading to "Beam 2"');
+  ok(h.items[0].type === 'heading' && h.items[0].text === 'Beam 2' && G(h, 'L') === '6 m', 'the heading can be changed');
+}
+
 // ---------- a variable on the page hides a unit (the start page has m := 1200 kg) ----------
 {
   const r = B.finishFirst(raw(BEAM.items), { hidden: new Set(['m']) });

@@ -406,7 +406,7 @@ a { color: var(--pen); }
 .bm-t th { font-weight: 600; color: var(--ink2); font-size: 12px; border-bottom-color: var(--rule); }
 .bm-t td:nth-child(2) { font-family: var(--math); }
 .bm-t td:first-child { min-width: 72px; }
-.bm-t th { white-space: nowrap; }
+.bm-t th, .bm-t td:nth-child(3), .bm-tag { white-space: nowrap; }
 .bm-t code { white-space: normal; overflow-wrap: anywhere; }
 .bm-t code { font-family: var(--math); font-size: 13px; background: none; padding: 0; }
 .bm-n { font-family: var(--math); font-weight: 600; color: var(--ink); }

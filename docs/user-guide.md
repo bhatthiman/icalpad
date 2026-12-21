@@ -117,19 +117,22 @@ Under the reply:
 - the **results computed by iCalPad**, with more digits than the page shows.
 - lines iCalPad left out, and why (for example a number the model computed itself, or a unit iCalPad does not know).
 
+If a variable above on the page has the name of a unit (the start page has `m := 1200 kg`), that variable hides the unit in the lines below it. The basic mode then writes those values with another unit of the same kind (for example `L := 6000 mm` instead of `6 m`) and says so in the reply.
+
 It is a basic mode. For PDFs, plots, long derivations, several problems at once or design checks with many steps, choose Claude. Such requests get a short message saying so.
 
 #### Follow-ups
 
 After a worksheet is written, a message that does not start a new problem is a change to it, for example:
-- a new value with its unit: "make the span 8 m", "E = 210 GPa", "L = 25 ft"
-- "double the load", "halve the span"
+- a new value with its unit: "make the span 8 m", "E = 210 GPa", "L = 25 ft", "L should be 20 ft 6 in"
+- a change by an amount: "increase the span by 2 m", "make the span 500 mm longer", "reduce the load by 2 kN/m"
+- "double the load", "halve the span", "triple P"
 - "remove the check", "rename L to L_span"
 - "also show the end shear V = wL/2", "show sigma in ksi"
 
 The worksheet is changed **in place**, in one undo step, and the reply lists what changed, such as `g: 9.81 m/s² → 9.80665 m/s²`. Everything the message does not mention is kept exactly as it was, and a value never becomes empty or zero unless you ask for zero. Values you type with a unit are read straight from your message by iCalPad, not only by the model.
 
-If you edited the worksheet by hand, the follow-up starts from the page as it is: your edits are kept and listed. A line that iCalPad cannot read any more is replaced, and the reply says so; **Undo AI changes** brings it back.
+If you edited the worksheet by hand, the follow-up starts from the page as it is: your edits are kept and listed. A line that iCalPad cannot read any more is replaced by what was written there before, and the reply says so (**Undo AI changes** brings your version back); after a reload, such a line is left on the page as you wrote it. Your own lines next to the worksheet are moved below it if the new worksheet needs the room.
 
 "Make a …", "Build a …", "Create a …" with a new subject (for example "Make a worksheet for the area of a circle"), or a new picture, starts a new worksheet below the old one instead.
 

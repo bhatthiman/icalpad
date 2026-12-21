@@ -153,7 +153,7 @@ function setEngine(e) {
   if (nano() && st.pending.some(a => !a.src)) { st.pending = st.pending.filter(a => a.src); drawAtt(); toast('Gemini Nano reads pictures, not PDF files, so the PDF waiting to be sent was removed.'); }
   if (had) { newChat(); toast('AI model changed, so a new chat was started.'); }
   else { logEl.textContent = ''; empty(); }
-  if (nano()) Nano.check();
+  if (nano()) Nano.check(); else if (BASIC) Nano.idle();
   paintEngine();
 }
 function showSetup(on, msg) {
@@ -332,7 +332,7 @@ function undoFrom(k) {
   if (st.busy || k < 0) return;
   const gone = st.turns.slice(k).filter(t => !t.done);
   if (!gone.length) return;
-  let skipped = 0, edited = 0;
+  let skipped = 0, edited = 0, did = 0;
   Cmd.begin();
   try {
     for (const t of gone.slice().reverse()) {
@@ -341,9 +341,10 @@ function undoFrom(k) {
         if (!here.length) continue;                                   // already taken back with the page's own Undo
         edited += t.ids.filter((id, i) => Cmd.region(id) && Cmd.region(id).src !== t.srcs[i]).length;
       }
-      skipped += A.undoTurn(Cmd, t.log).skipped.length;
+      skipped += A.undoTurn(Cmd, t.log).skipped.length; did++;
     }
   } finally { Cmd.end(); }
+  if (!did) { toast('These changes are no longer on the page (the page\'s own Undo took them back), so there was nothing to undo. Use the page\'s Undo and Redo.'); return; }
   gone.forEach((t, i) => {
     t.done = true; t.v.undo.dataset.done = '1'; t.v.undo.disabled = true;
     if (i === 0) t.v.undo.textContent = 'AI changes undone';
@@ -458,6 +459,9 @@ function buildForm(form, replace, keep = []) {
   const group = newGroup(), lines = [];
   for (const it of form.items) { const l = Basic.line(it); if (l) lines.push({ it, spec: { type: l.type, src: l.src, ag: group, ...(it.label && (it.type === 'given' || it.type === 'formula') ? { al: it.label } : {}) } }); }
   const log = [], before = Cmd.positions(), ids = [];
+  // Lines kept as the user wrote them (they could not be read) go back to the same place among the new lines.
+  const order = replace ? Cmd.regions().filter(r => r.ag === replace.group || keep.includes(r.id)) : [], keptAt = new Map();
+  for (const id of keep) { const k = order.findIndex(r => r.id === id); if (k >= 0) keptAt.set(id, order.slice(0, k).filter(r => !keep.includes(r.id)).length); }
   Cmd.begin();
   try {
     let at = null;
@@ -466,11 +470,16 @@ function buildForm(form, replace, keep = []) {
       if (old.length) at = { x: old[0].x, y: old[0].y };
       for (const r of old) { const copy = Cmd.remove(r.id); if (copy) log.push({ op: 'delete', id: r.id, copy }); }
     }
+    let last;
+    const NO = { room: false };                                          // Cmd.stack lays everything out afterwards
+    const place = n => { for (const [id, k] of keptAt) if (k === n && Cmd.region(id)) { if (last) Cmd.move(id, last, NO); Cmd.edit(id, { ag: group }); last = id; } };
     lines.forEach((l, k) => {
-      const rg = k === 0 && at ? Cmd.addAt(l.spec, at.x, at.y) : Cmd.add(l.spec, ids.length ? ids[ids.length - 1] : undefined);
-      ids.push(rg.id); log.push({ op: 'add', id: rg.id });   // no src: undo takes the whole group away, edited or not, and puts back what it replaced
+      if (k > 0) place(k);
+      const rg = k === 0 && at ? Cmd.addAt(l.spec, at.x, at.y, NO) : Cmd.add(l.spec, last, at ? NO : {});
+      ids.push(rg.id); last = rg.id; log.push({ op: 'add', id: rg.id });   // no src: undo takes the whole group away, edited or not, and puts back what it replaced
     });
-    Cmd.stack(ids);
+    for (const [id, k] of keptAt) if (k >= lines.length && Cmd.region(id)) { if (last) Cmd.move(id, last, NO); Cmd.edit(id, { ag: group }); last = id; }
+    Cmd.stack(Cmd.regions().filter(r => r.ag === group).map(r => r.id));
     const now = Cmd.positions(), from = {}, to = {};
     for (const id in before) if (now[id] && (now[id].x !== before[id].x || now[id].y !== before[id].y)) { from[id] = before[id]; to[id] = now[id]; }
     if (Object.keys(from).length) log.push({ op: 'move', from, to });
@@ -533,7 +542,7 @@ async function runBasic(text, atts, v = botMsg()) {
     if (res.form.kind === 'not_supported') return say(v, fresh ? OUT.first : OUT.change);
     if (!res.form.items.length) return say(v, 'Gemini Nano did not find a calculation in this. Say what to compute, with the values and their units.');
     const changed = before ? Basic.changes(before.form, res.form) : [];
-    if (before && !changed.length) return say(v, `I did not find a change to make in "${text.slice(0, 160)}". Say what to change, such as a new value with its unit, "remove the check" or "rename L to L_span".`);
+    if (before && !changed.length) return say(v, res.notes.length ? res.notes.join(' ') : `I did not find a change to make in "${text.slice(0, 160)}". Say what to change, such as a new value with its unit, "remove the check" or "rename L to L_span".`);
     const handEdits = !fresh && cur.form ? Basic.changes(cur.form, before.form) : [];
     v.st.textContent = fresh ? 'Writing the worksheet…' : 'Changing the worksheet…';
     const b = buildForm(res.form, fresh ? null : cur, before ? before.kept : []);

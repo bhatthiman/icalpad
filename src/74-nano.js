@@ -25,6 +25,7 @@ async function check() {
     const a = String(await L.availability(OPTIONS));
     const s = a === 'available' || a === 'downloadable' || a === 'downloading' ? a : 'unavailable';
     // While our own download runs, Chrome may still say "downloadable"; keep showing the progress.
+    if (errorFrom === 'check') { error = ''; errorFrom = ''; }              // the check works again: forget its old error
     if (!(state === 'downloading' && mine && s !== 'available' && s !== 'unavailable')) { if (s === 'downloading' && state !== 'downloading') progress = -1; set(s); }
     // A download this page did not start (another tab, or Chrome itself) reports no progress: ask again now and then.
     clearTimeout(poll); if (s === 'downloading' && !mine) poll = setTimeout(check, 5000);
@@ -83,6 +84,8 @@ return {
   OPTIONS, check, download, ask,
   state: () => state, progress: () => progress, error: () => error, errorFrom: () => errorFrom,
   on(f) { subs.add(f); return () => subs.delete(f); },
+  /** Stop asking Chrome about a download (the user chose Claude). */
+  idle() { clearTimeout(poll); poll = 0; },
   /** Tests only: forget the session, as on a new page. */
   _reset() { state = 'idle'; progress = 0; error = ''; errorFrom = ''; base = null; creating = null; mine = false; clearTimeout(poll); },
 };

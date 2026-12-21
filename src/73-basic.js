@@ -104,12 +104,13 @@ const ALIASES = [
   [/\b(?:feet|foot)\b/g, 'ft'], [/\binch(?:es)?\b/g, 'in'], FOOT, INCH,
   [/\b(m|mm|cm|in|ft)([234])\b/g, '$1^$2'], [/\b(m|mm|cm|in|ft)([²³⁴])/g, (m, u, s) => u + '^' + SUP[s]], [/\b(m|ft)\/s(?:2|²)\b/g, '$1/s^2'],
   [/\bkN\/m(?:2|²)\b/g, 'kN/m^2'], [/\bN\/mm(?:2|²)\b/g, 'N/mm^2'], [/\bkgs\b/g, 'kg'], [/\btonnes\b/g, 'tonne'],
-  [/(\d)\s*[ΩΩ]/g, '$1 ohm'], [/\bohms\b/g, 'ohm'], [/\b(?:amps|amperes?)\b/g, 'amp'], [/\bvolts?\b/g, 'V'], [/\bwatts?\b/g, 'W'],
+  [/(\d)\s*g\b(?!\s*[*\/^])/g, '$1 gm'], [/(\d)\s*[ΩΩ]/g, '$1 ohm'], [/\bohms\b/g, 'ohm'], [/\b(?:amps|amperes?)\b/g, 'amp'], [/\bvolts?\b/g, 'V'], [/\bwatts?\b/g, 'W'],
 ];
 function normalizeUnits(text) {
   let t = String(text || '');
   // 1,200 and 200,000 are one number each.
-  for (let k = 0; k < 4; k++) t = t.replace(/(\d),(\d{3})(?![\d,])/g, '$1$2');
+  t = t.replace(/(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])/g, m => m.replace(/,/g, ''));
+  t = t.replace(/(?<![\d.,])(\d+),(\d{1,2})(?![\d,])(?=\s*[A-Za-zµ°%])/g, '$1.$2');            // 4,5 m (a decimal comma)
   // Quotes around words ("Beam 2") are quotes, not inch and foot marks.
   const quoted = (t.match(/"/g) || []).length % 2 === 0 && /"[^"\n]*[A-Za-z][^"\n]*"/.test(t);
   for (const a of ALIASES) { if (quoted && (a === INCH || a === FOOT)) continue; t = t.replace(a[0], a[1]); }
@@ -128,7 +129,10 @@ function numbersIn(text) {
     // Shorten the unit until iCalPad knows it ("20 kN/m load" -> "kN/m"; "3 bays" -> no unit).
     while (unit && !isUnit(unit)) { const cut = unit.replace(/(?:[*\/^][A-Za-z0-9µ]+|[A-Za-z0-9µ])$/, ''); unit = cut === unit ? '' : cut; }
     if (unit && /^(in|s|g|m|N|J|K|V|W)$/.test(unit) && /^\s*[a-z]/.test(text.slice(m.index + m[0].length)) && unit === 'in') unit = '';   // "3 in the …" is not inches
-    out.push({ value, unit, at: m.index, end: m.index + m[0].length, raw: m[0] });
+    // Where the number (and the part of the unit iCalPad knows) ends: "50 percent" ends after 50.
+    let end = m.index + m[1].length;
+    if (unit) { const k = m[0].indexOf(unit.split(/[*\/^]/)[0], m[1].length); end = k >= 0 ? m.index + k + unit.length : m.index + m[0].length; }
+    out.push({ value, unit, at: m.index, end, raw: m[0] });
   }
   return out;
 }
@@ -141,7 +145,7 @@ function normName(n) {
   return s.slice(0, 40);
 }
 function normUnit(u) {
-  let s = normalizeUnits(str(u)).replace(/[ΩΩ]/g, 'ohm').replace(/^A$/, 'amp').replace(/^kA$/, '1000*amp').replace(/·|×/g, '*').replace(/[²³⁴]/g, c => '^' + SUP[c]).replace(/\s*([*\/^])\s*/g, '$1').replace(/\s+/g, '*');
+  let s = normalizeUnits(str(u)).replace(/[ΩΩ]/g, 'ohm').replace(/(?<![A-Za-z])g(?![A-Za-z])/g, 'gm').replace(/^A$/, 'amp').replace(/^kA$/, '1000*amp').replace(/·|×/g, '*').replace(/[²³⁴]/g, c => '^' + SUP[c]).replace(/\s*([*\/^])\s*/g, '$1').replace(/\s+/g, '*');
   if (s === '1' || s === '-' || /^none$/i.test(s)) s = '';
   return s;
 }
@@ -219,6 +223,9 @@ function check(form, opts = {}) {
       if (it.type === 'result' && it.unit) { const before = it.unit, r = swap(1, it.unit); if (r) it.unit = r.unit; else if (idents(before).some(t => hidden.has(t))) it.unit = ''; }
       if (it.expr) it.expr = it.expr.replace(/(?<![\w.])(\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*([A-Za-z][A-Za-z0-9]*(?:\s*[*\/]\s*[A-Za-z][A-Za-z0-9]*|\^-?\d+)*)/g, (m, n, u) => { if (!isUnit(u)) return m; const r = swap(Number(n), u); return r ? `${fmt(r.value, 12)} ${r.unit}` : m; });
     }
+    const stuck = new Set();
+    for (const it of f.items) for (const t of idents(it.unit || '').concat(literalUnits(it.expr || ''))) if (hidden.has(t) && !(ALT_UNIT[t] || []).some(a => !hidden.has(a))) stuck.add(t);
+    if (stuck.size) notes.push(`Check the lines with ${[...stuck].join(', ')}: ${stuck.size === 1 ? 'it is' : 'they are'} also ${stuck.size === 1 ? 'a variable' : 'variables'} on this page, which hides ${stuck.size === 1 ? 'that unit' : 'those units'}, and no other unit of the same kind was free.`);
     if (swapped.size) notes.push(`${[...swapped].join(', ')} ${swapped.size === 1 ? 'is a variable' : 'are variables'} on this page, which hides ${swapped.size === 1 ? 'that unit' : 'those units'} in lines below, so the values were written in ${[...swapped].map(t => (ALT_UNIT[t] || []).find(a => !hidden.has(a))).join(', ')}.`);
   }
   if (form.cut) notes.push(`Gemini Nano wrote ${form.items.length + form.cut} lines; only the first ${form.items.length} were used.`);
@@ -289,7 +296,7 @@ function check(form, opts = {}) {
    Each hidden unit is written with another unit of the same kind instead, and the number is converted exactly. */
 const ALT_UNIT = { m: ['mm', 'cm', 'km'], s: ['sec', 'ms', 'min'], N: ['kN', 'MN'], J: ['kJ', 'MJ'], W: ['kW', 'MW'], V: ['mV', 'kV'], amp: ['mA'], Pa: ['kPa', 'MPa'],
   kg: ['gm', 'tonne'], ft: ['in', 'yd'], in: ['ft', 'mm'], lb: ['lbm'], hr: ['min', 'sec'], min: ['sec', 'hr'], mm: ['cm', 'm'], cm: ['mm', 'm'], km: ['m'], kN: ['N', 'MN'],
-  MPa: ['kPa', 'GPa'], GPa: ['MPa'], kPa: ['Pa', 'MPa'], kip: ['lbf'], psi: ['ksi'], ksi: ['psi'], deg: ['rad'], rad: ['deg'], ohm: [], Hz: ['rpm'], g: [], K: [], mol: [], cd: [] };
+  MPa: ['kPa', 'GPa'], GPa: ['MPa'], kPa: ['Pa', 'MPa'], kip: ['lbf'], psi: ['ksi'], ksi: ['psi'], deg: ['rad'], rad: ['deg'], ohm: [], Hz: ['rpm'], g: [], gm: ['kg'], K: [], mol: [], cd: [] };
 function unshadow(unit, hidden) {
   const toks = idents(unit);
   if (!toks.some(t => hidden.has(t))) return null;
@@ -401,7 +408,7 @@ function mentionAt(text, it) {
   for (const w of labelWords(it)) { const m = new RegExp(`\\b${esc(w)}s?\\b`).exec(low); if (m) take(m.index); }
   return best;
 }
-const BARE_CHANGE = /^\s*(?:(?:please|ok(?:ay)?|now|then|and|so)\s*,?\s*)*(?:(?:make|set|change|use|update|try|put)\s+)?(?:(?:it|that|this|them)\s+)?(?:(?:to|as|at|=)\s+)?\s*(?:instead|please|then|now)?\s*[.!]?\s*$/i;
+const BARE_CHANGE = /^\s*(?:(?:please|ok(?:ay)?|now|then|and|so)\s*,?\s*)*(?:(?:make|set|change|use|update|try|put|increase|decrease|reduce|raise|lower|extend|shorten)\s+)?(?:(?:it|that|this|them)\s+)?(?:(?:to|as|at|by|=)\s+)?\s*(?:long|instead|please|then|now)?\s*[.!]?\s*$/i;
 const CHANGE_ASK = /^\s*-?\d[\d.]*\s*[A-Za-z][\w*\/^]*\s*[.!]?\s*$|\b(make|set|change|use|update|increase|decrease|reduce|raise|lower|try|instead|should be|is now|now|to|becomes?)\b/i;
 const ADD_WORDS = /\b(add|also|include|plus|and the|find|compute|calculate|show|check|what is|what's|solve|how)\b/i;
 const REMOVE_RE = /\b(remove|delete|drop|take out|get rid of|without)\b/i;
@@ -508,9 +515,10 @@ function applyPhrases(current, form, request) {
     const before = t.slice(Math.max(0, p.at - 40), p.at), after = t.slice(p.end, p.end + 24);
     if (/\bfrom\s*$/i.test(before)) continue;                               // "from 6 m to 7 m": the old value
     // "increase the span by 2 m", "2 m longer", "reduce the load by 2 kN/m": a change relative to the current value.
-    const up = /\b(increase|raise|add|extend|lengthen|widen|deepen)\b[^.;,]*\bby\s*$/i.test(before) || /^\s*(longer|more|higher|larger|bigger|wider|deeper|heavier|extra)\b/i.test(after);
-    const down = /\b(decrease|reduce|lower|shorten|cut|subtract|narrow)\b[^.;,]*\bby\s*$/i.test(before) || /^\s*(shorter|less|lower|smaller|narrower|lighter)\b/i.test(after);
-    const relative = up || down || /\bby\s*$/i.test(before);
+    const pct = /^\s*(%|percent\b|per cent\b)/i.test(after), factor = /\bby\s+a\s+factor\s+of\s*$/i.test(before);
+    const up = /\b(increase|raise|add|extend|lengthen|widen|deepen|grow)\b[^.;,]*\bby\s*(?:a\s+factor\s+of\s*)?$/i.test(before) || /\b(add|plus)\s*$/i.test(before) && /^\s*(to|on)\b/i.test(after) || /^\s*(%\s*|percent\s+|per cent\s+)?(longer|more|higher|larger|bigger|wider|deeper|heavier|extra)\b/i.test(after);
+    const down = /\b(decrease|reduce|lower|shorten|cut|subtract|narrow|shrink)\b[^.;,]*\bby\s*(?:a\s+factor\s+of\s*)?$/i.test(before) || /\b(subtract|take|remove)\s*$/i.test(before) && /^\s*(from|off)\b/i.test(after) || /^\s*(%\s*|percent\s+|per cent\s+)?(shorter|less|lower|smaller|narrower|lighter)\b/i.test(after);
+    const relative = up || down || pct || factor || /\bby\s*$/i.test(before);
 
     let target = null, bestD = Infinity;
     for (const g of givens) {
@@ -525,13 +533,19 @@ function applyPhrases(current, form, request) {
     }
     // No name next to it: the only value of that kind, but only when the message is nothing but that change
     // ("make it 8 m", "change it to 8 m", "8 m"): "use a 20 mm deflection limit" names something else.
-    if (!target && p.unit && BARE_CHANGE.test(t.slice(0, p.at) + ' ' + t.slice(p.end))) { const same = givens.filter(g => !used.has(g) && g.unit && dims(g.unit) === dims(p.unit)); if (same.length === 1 && !pairs.some(q => q !== p && q.unit && dims(q.unit) === dims(p.unit))) target = same[0]; }
+    if (!target && p.unit && BARE_CHANGE.test((t.slice(0, p.at) + ' ' + t.slice(p.end)).replace(/\b(longer|shorter|more|less|higher|lower|larger|smaller|bigger|wider|narrower|deeper)\b/gi, '').replace(/\b(?:the\s+)?(beam|member|bar|rod|column|element|piece|part|span|load)\b/gi, 'it'))) { const same = givens.filter(g => !used.has(g) && g.unit && dims(g.unit) === dims(p.unit)); if (same.length === 1 && !pairs.some(q => q !== p && q.unit && dims(q.unit) === dims(p.unit))) target = same[0]; }
     if (!target) continue;
-    // A number that only multiplies ("double", "times 2") or names a count is not a new value.
-    if (/\b(times|twice|double|half|percent|%)\b/i.test(t.slice(Math.max(0, p.at - 12), p.end + 10))) continue;
+    // A number that only multiplies ("double", "times 2") is not a new value.
+    if (!relative && /\b(times|twice|double|half|percent)\b|%/i.test(t.slice(Math.max(0, p.at - 12), p.end + 10))) continue;
     if (relative) {
       const c = cur(target.name); if (!c) continue;
       if (!(up || down)) continue;                                           // "by" alone: not clear which way, leave it to the model
+      if (pct || factor) {                                                   // "by 50 %", "by a factor of 2"
+        if (p.unit) continue;
+        const k = pct ? (up ? 1 + p.value / 100 : 1 - p.value / 100) : (up ? p.value : 1 / p.value);
+        if (!(k > 0) || !Number.isFinite(k)) continue;
+        target.value = Number(fmt(c.value * k, 12)); target.unit = c.unit; used.add(target); continue;
+      }
       let delta = p.value;
       if (p.unit && c.unit) { try { delta = p.value * Core.unitInfo(p.unit).f / Core.unitInfo(c.unit).f; } catch (e) { continue; } }
       else if (p.unit && !c.unit) continue;
@@ -539,6 +553,9 @@ function applyPhrases(current, form, request) {
     }
     target.value = p.value; if (p.unit) target.unit = p.unit; used.add(target);
   }
+  // "change the heading to "Beam 2"", "title: Beam 2"
+  const hd = String(request).match(/\b(?:heading|title)\s*(?:to|as|:|=)\s*["“']?([^"”'\n]{1,80}?)["”']?\s*[.!]?\s*$/i);
+  if (hd && hd[1].trim()) { const h = f.items.find(i => i.type === 'heading'); if (h) h.text = hd[1].trim(); else f.items.unshift({ type: 'heading', name: '', value: 0, unit: '', expr: '', text: hd[1].trim(), label: '' }); }
   // "show sigma in ksi", "give the range in ft": the result line of that quantity in that unit.
   const sh = t.match(/\b(?:show|give|express|display|report|convert|put|want)\b\s+(?:me\s+)?(?:the\s+)?(.+?)\s+(?:in|to)\s+([A-Za-z][\w*\/^]*)\s*[.!]?\s*$/i);
   if (sh && isUnit(normUnit(sh[2]))) {

@@ -21,4 +21,17 @@ window.EvalBasic = Basic;
 })();
 `;
 fs.writeFileSync(path.join(__dirname, 'eval.bundle.js'), out);
+// A second bundle that only scores saved answers again (it does not touch window.__ev).
+const re = `/* iCalPad on-device evaluation: re-scoring bundle, built ${new Date().toISOString()} */
+(function () {
+'use strict';
+const Core = window.iCalPad.Core;
+${basic}
+${here('cases.js')}
+${here('score.js')}
+const EvalCases = window.EvalCases, EvalMakeScore = window.EvalMakeScore;
+${here('rescore.js')}
+})();
+`;
+fs.writeFileSync(path.join(__dirname, 'rescore.bundle.js'), re);
 console.log(`eval.bundle.js ${(out.length / 1024).toFixed(0)} KB`);
