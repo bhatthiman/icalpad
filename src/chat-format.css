@@ -1,0 +1,46 @@
+/* Assistant replies drawn by src/72-chat-format.js (ChatFormat.render adds class .cf to the container):
+   paragraphs, headings, lists, code, quotes, pipe tables and KaTeX formulas. Colors come from the theme
+   variables, so light and dark both work. */
+.cf { min-width: 0; }
+.cf > :first-child { margin-top: 0; }
+.cf > :last-child { margin-bottom: 0; }
+.cf p { margin: 0 0 7px; }
+.cf h1, .cf h2, .cf h3 { font: 600 15px/1.3 var(--cond, var(--ui)); margin: 9px 0 4px; color: var(--ink); }
+.cf ul, .cf ol { margin: 0 0 7px; padding-left: 20px; }
+.cf ol { padding-left: 22px; }
+.cf li { margin: 1px 0; }
+.cf li > ul, .cf li > ol { margin: 2px 0 3px; }
+.cf li::marker { color: var(--ink3); }
+.cf ol > li::marker { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.cf strong { font-weight: 600; }
+.cf del { color: var(--ink3); }
+.cf code { font: 13px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--rule2); padding: 0 4px; border-radius: 3px; }
+.cf .cf-pre { margin: 0 0 8px; padding: 7px 10px; background: var(--paper); border: 1px solid var(--rule2); border-radius: 6px;
+  font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; overflow-x: auto; overflow-wrap: normal; tab-size: 4; }
+.cf blockquote { margin: 0 0 7px; padding: 1px 0 1px 10px; border-left: 3px solid var(--rule); color: var(--ink2); }
+.cf hr { border: 0; border-top: 1px solid var(--rule); margin: 9px 0; }
+.cf .cf-note { color: var(--ink3); font-size: 12.5px; margin: -3px 0 8px; }
+
+/* Tables: as wide as their content and never wider than the reply; wider ones scroll sideways. */
+.cf .cf-table { width: fit-content; max-width: 100%; overflow-x: auto; margin: 2px 0 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); }
+.cf .cf-table table { border-collapse: collapse; font-size: 13.5px; line-height: 1.35; font-variant-numeric: tabular-nums; overflow-wrap: normal; word-break: normal; }
+.cf .cf-table th, .cf .cf-table td { padding: 4px 9px; text-align: left; vertical-align: baseline; white-space: nowrap; border-left: 1px solid var(--rule); border-top: 1px solid var(--rule); }
+.cf .cf-table tr > :first-child { border-left: 0; }
+.cf .cf-table thead tr:first-child > * { border-top: 0; }
+.cf .cf-table th { font-weight: 600; color: var(--ink); background: var(--rule2); }
+.cf .cf-table .cf-wrap { white-space: normal; min-width: 12em; }
+.cf .cf-table code { white-space: nowrap; font-size: 12.5px; }
+
+/* Formulas. Until KaTeX has loaded (or if it cannot load) a formula shows as its TeX source. */
+.cf .cf-math-src { font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink2); background: var(--rule2); padding: 0 4px; border-radius: 3px; overflow-wrap: anywhere; }
+.cf .cf-display { display: block; max-width: 100%; margin: 3px 0 8px; overflow-x: auto; overflow-y: hidden; padding: 2px 0; text-align: center; }
+.cf .cf-display.cf-math-src { text-align: left; white-space: pre-wrap; padding: 6px 10px; }
+.cf .cf-dmath { display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: 2px 0; text-align: center; }
+.cf .cf-dmath.cf-math-src { text-align: left; white-space: pre-wrap; padding: 3px 8px; margin: 2px 0; }
+.cf .cf-math .katex { font-size: 1.1em; color: inherit; }
+.cf .cf-display .katex-display, .cf .cf-dmath .katex-display { margin: 0; }
+.cf .cf-table .cf-math .katex { font-size: 1.05em; }
+.cf .cf-table .cf-math-src { white-space: nowrap; }
+/* KaTeX's fixed red (#cc0000) for broken TeX and for commands it does not trust (\href, \url, …) is hard to read
+   on the dark theme: use the theme's own warning color. */
+.cf .katex-error, .cf .katex [style*="rgb(204, 0, 0)"], .cf .katex [style*="#cc0000"] { color: var(--ng, #BE3028) !important; }
