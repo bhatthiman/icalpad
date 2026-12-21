@@ -218,6 +218,14 @@ const follow = (cur, items, msg) => B.finishCorrection(cur, raw(items), msg).for
   ok(h.items[0].type === 'heading' && h.items[0].text === 'Beam 2' && G(h, 'L') === '6 m', 'the heading can be changed');
 }
 
+// ---------- found on the real Gemini Nano, held-out set B (after it was measured) ----------
+{
+  const conv = B.finishFirst(raw([I('given', { name: 'v', value: 60, unit: 'mi/hr' }), I('formula', { name: 'v', expr: 'v * 1609.34 / 3600' }), I('result', { expr: 'v', unit: 'm/s' })]));
+  ok(lines(conv.form).includes('v := 60 mi/hr') && res(conv.form).v === '26.8224 m/s' && conv.dropped.some(d => /from itself/.test(d.reason)), 'a value computed from itself is left out, so the input stays and iCalPad converts', [lines(conv.form), res(conv.form)]);
+  const ff = B.finishFirst(raw([I('given', { name: 'F', value: 15, unit: 'kN' }), I('formula', { name: 'F', expr: 'F' }), I('given', { name: 'A', value: 100, unit: 'mm^2' }), I('formula', { name: 's1', expr: 'F/A' })]));
+  ok(lines(ff.form).includes('F := 15 kN'), '"F := F" does not remove the given F', lines(ff.form));
+}
+
 // ---------- a variable on the page hides a unit (the start page has m := 1200 kg) ----------
 {
   const r = B.finishFirst(raw(BEAM.items), { hidden: new Set(['m']) });

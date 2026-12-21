@@ -256,6 +256,8 @@ function check(form, opts = {}) {
       if (names.has(it.name) && names.get(it.name).type === 'formula') { drop(`${it.name} is already computed by a formula`); continue; }
     }
     if (it.type === 'formula' && !it.expr) { drop('it has no formula'); continue; }
+    // "v := v*1609.34/3600", "F := F": a value computed from itself would replace the input; iCalPad converts units itself.
+    if (it.type === 'formula' && idents(it.expr).includes(it.name) && !/\(/.test(it.name)) { drop(`it computes ${it.name} from itself (iCalPad converts units by itself)`); continue; }
     // Gravity written as a bare number in a formula ("m*h*9.8") gets its unit, or the units do not work out.
     if (it.type === 'formula' || it.type === 'result' || it.type === 'check') {
       const before = it.expr;
