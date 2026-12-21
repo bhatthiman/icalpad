@@ -226,6 +226,19 @@ const follow = (cur, items, msg) => B.finishCorrection(cur, raw(items), msg).for
   ok(lines(ff.form).includes('F := 15 kN'), '"F := F" does not remove the given F', lines(ff.form));
 }
 
+// ---------- found in the live run on the real Gemini Nano (after release testing) ----------
+{
+  const cur = form([I('given', { name: 'w', value: 20, unit: 'kN/m', label: 'distributed load' }), I('given', { name: 'L', value: 6, unit: 'm', label: 'beam length' }), I('formula', { name: 'M', expr: 'w * L^2 / 8', label: 'bending moment' }), I('result', { expr: 'M', unit: 'kip*ft' })]);
+  const v = B.finishCorrection(cur, raw([...cur.items, I('given', { name: 'V', value: 2, unit: 'kN', label: 'shear force at end' })]), 'Also find the end shear V = wL/2');
+  ok(lines(v.form).includes('V := w*L/2') && lines(v.form).includes('V =') && res(v.form).V === '60 kN', '"V = wL/2": the formula in the message is used, even when the model wrote V as a given of 2 kN', [lines(v.form), res(v.form)]);
+  const v2 = B.finishCorrection(cur, raw([...cur.items, I('formula', { name: 'V_end', expr: 'w*L/2' }), I('result', { expr: 'V_end', unit: 'kN' })]), 'Also find the end shear V = wL/2');
+  ok(lines(v2.form).includes('V := w*L/2') && lines(v2.form).includes('V = kN') && !lines(v2.form).some(l => /V_end/.test(l)), 'and the model\'s own name for it is replaced', lines(v2.form));
+  ok(lines(B.finishCorrection(cur, raw(cur.items), 'Use L = 7 m').form).includes('L := 7 m'), '"L = 7 m" is still a value');
+  const moved = { ...cur, items: cur.items.map(i => i.type === 'result' ? { ...i, unit: '' } : i) };
+  ok(B.changes(moved, cur).join() === 'M: shown in kip·ft', 'a result shown in another unit reads as one change', B.changes(moved, cur));
+  ok(B.normalizeUnits('2 N.m, 4 Nm, 5 kN mm, 6 kip-in, 3 in kip') === '2 N*m, 4 N*m, 5 kN*mm, 6 kip*in, 3 in kip', 'more moment units, and "in kip" stays words', B.normalizeUnits('2 N.m, 4 Nm, 5 kN mm, 6 kip-in, 3 in kip'));
+}
+
 // ---------- a variable on the page hides a unit (the start page has m := 1200 kg) ----------
 {
   const r = B.finishFirst(raw(BEAM.items), { hidden: new Set(['m']) });

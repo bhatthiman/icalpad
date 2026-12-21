@@ -99,7 +99,7 @@ const dims = u => { try { return Core.unitInfo(u).d.join(','); } catch (e) { ret
 const FOOT = [/(\d)\s*'(?![\w'])/g, '$1 ft'], INCH = [/(\d)\s*"(?!\w)/g, '$1 in'];
 const ALIASES = [
   [/\b(?:kips)\b/g, 'kip'], [/\b(?:lbs|pounds?)\b/g, 'lb'], [/\bkip[- ]?ft\b|\bft[- ]?kips?\b|\bk[- ]ft\b/g, 'kip*ft'], [/\blb[- ]?ft\b|\bft[- ]?lbs?\b/g, 'lbf*ft'],
-  [/\bkN[- ·.]?m\b(?!\/|\^)/g, 'kN*m'], [/\bN[- ·]m\b/g, 'N*m'], [/\bmph\b/g, 'mi/hr'], [/\b(?:kph|km\/h|kmh)\b/g, 'km/hr'], [/\bm\/h\b/g, 'm/hr'],
+  [/\bkN[- ·.]?m\b(?!\/|\^)/g, 'kN*m'], [/\bN[- ·.]?m\b(?!\/|\^)/g, 'N*m'], [/\b(k?N)[- ·.]?mm\b(?!\/|\^)/g, '$1*mm'], [/\bkip[-·.]in\b|\bin[-·.]kips?\b/g, 'kip*in'], [/\blbf?[-·.]in\b|\bin[-·.]lbs?\b/g, 'lbf*in'], [/\bmph\b/g, 'mi/hr'], [/\b(?:kph|km\/h|kmh)\b/g, 'km/hr'], [/\bm\/h\b/g, 'm/hr'],
   [/\b(?:secs?|seconds?)\b/g, 's'], [/\b(?:hrs|hours?)\b/g, 'hr'], [/\b(?:mins|minutes?)\b/g, 'min'], [/(\d)\s*°(?![CF])/g, '$1 deg'], [/\bdegrees?\b(?!\s*[CF]\b)/g, 'deg'],
   [/\b(?:feet|foot)\b/g, 'ft'], [/\binch(?:es)?\b/g, 'in'], FOOT, INCH,
   [/\b(m|mm|cm|in|ft)([234])\b/g, '$1^$2'], [/\b(m|mm|cm|in|ft)([²³⁴])/g, (m, u, s) => u + '^' + SUP[s]], [/\b(m|ft)\/s(?:2|²)\b/g, '$1/s^2'],
@@ -305,6 +305,15 @@ function unshadow(unit, hidden) {
   let u = unit;
   for (const t of toks) if (hidden.has(t)) { const alt = (ALT_UNIT[t] || []).find(a => !hidden.has(a)); if (!alt) return null; u = u.replace(new RegExp(`(?<![A-Za-z0-9_])${t}(?![A-Za-z0-9_])`), alt); }
   try { return { unit: u, k: Core.unitInfo(unit).f / Core.unitInfo(u).f }; } catch (e) { return null; }
+}
+/** "wL/2" with w and L defined: w*L/2. A word made only of names on the worksheet is their product. */
+function joinNames(expr, names) {
+  return String(expr).replace(/[A-Za-z_][A-Za-z0-9_']*/g, (w, at, all) => {
+    if (names.has(w) || RESERVED(w) || unitNames().has(w) || all[at + w.length] === '(') return w;
+    const parts = []; let rest = w;
+    while (rest) { const n = [...names].filter(x => rest.startsWith(x)).sort((a, b) => b.length - a.length)[0]; if (!n) return w; parts.push(n); rest = rest.slice(n.length); }
+    return parts.join('*');
+  });
 }
 /** Rename a variable in a formula. A unit written after a number ("6 m/s^2") is a unit, not the variable, and stays. */
 function renameIn(expr, a, b) {
@@ -568,11 +577,22 @@ function applyPhrases(current, form, request) {
       else f.items.splice(f.items.indexOf(what) + 1, 0, { type: 'result', name: '', value: 0, unit: u, expr: what.name, text: '', label: '' });
     }
   }
-  // "Also show the end shear V = wL/2": the new formula gets the name the message gives it.
-  const named = t.match(/\b([A-Za-z][A-Za-z0-9_]*)\s*(?::=|=)\s*(?![-\d.\s]+(?:[A-Za-z]+[\w*\/^]*)?\s*(?:[,.;]|and\b|$))([^,;]+)/);
-  if (named && !f.items.some(i => i.name === named[1])) {
-    const added = f.items.filter(i => i.type === 'formula' && !current.items.some(c => c.name === i.name));
-    if (added.length === 1) { const old = added[0].name; for (const i of f.items) { if (i.name === old) i.name = named[1]; i.expr = renameIn(i.expr, old, named[1]); } }
+  // "Also show the end shear V = wL/2": the message gives the formula. Its name and its formula come from the message,
+  // whatever the model did with them (it once wrote V as a given of 2 kN, taking the 2 from "/2").
+  const named = t.match(/\b([A-Za-z][A-Za-z0-9_]*)\s*(?::=|=)\s*(?![-\d.\s]+(?:[A-Za-z]+[\w*\/^]*)?\s*(?:[,.;]|and\b|$))([^,;]+?)\s*[.!]?\s*$/);
+  if (named && !current.items.some(c => c.name === named[1] && (c.type === 'given' || c.type === 'formula'))) {
+    const name = normName(named[1]), defined = new Set(f.items.filter(i => i.name && (i.type === 'given' || i.type === 'formula') && i.name !== name).map(i => i.name));
+    const expr = joinNames(normExpr(named[2]), defined);
+    const ok = (() => { try { Core.parseStatement(`${name} := ${expr}`); } catch (e) { return false; } return idents(expr).every(n => defined.has(n) || RESERVED(n) || unitNames().has(n)) && idents(expr).some(n => defined.has(n)); })();
+    if (ok && !RESERVED(name)) {
+      const added = f.items.filter(i => i.type === 'formula' && !current.items.some(c => c.name === i.name) && i.name !== name);
+      const old = added.length === 1 && added[0].expr.replace(/\s+/g, '') === expr.replace(/\s+/g, '') ? added[0].name : null;   // the model's own name for it
+      if (old) for (const i of f.items) { if (i.name === old) i.name = name; i.expr = renameIn(i.expr, old, name); }
+      const at = f.items.findIndex(i => i.name === name && (i.type === 'given' || i.type === 'formula'));
+      const it = { type: 'formula', name, value: 0, unit: '', expr, text: '', label: at >= 0 ? f.items[at].label : '' };
+      if (at >= 0) f.items[at] = it; else f.items.push(it);
+      if (!f.items.some(i => i.type === 'result' && idents(i.expr).length === 1 && i.expr.trim() === name)) f.items.splice(f.items.indexOf(it) + 1, 0, { type: 'result', name: '', value: 0, unit: '', expr: name, text: '', label: '' });
+    }
   }
   // "double" / "halve" a named value
   for (const m of t.matchAll(/\b(double|halve|triple)\s+(?:the\s+)?(.+?)(?=[.,;]|\b(?:and|then)\b|$)/gi)) {
@@ -641,6 +661,11 @@ function changes(a, b) {
     else if (x.type !== y.type) out.push(`${n}: ${desc(y)} → ${desc(x)}`);
   }
   for (const y of A) { const n = nameOf(y); if (!(n ? B.some(i => nameOf(i) === n) : B.some(i => key(i) === key(y)))) out.push(`Removed: ${desc(y)}`); }
+  // A result shown in another unit reads as one change: "M: shown in kip·ft".
+  for (const r of out.filter(x => x.startsWith('Removed: show '))) {
+    const e = r.slice('Removed: show '.length).replace(/ in .*$/, ''), a2 = out.find(x => x.startsWith(`Added: show ${e} in `) || x === `Added: show ${e}`);
+    if (a2) { out.splice(out.indexOf(r), 1); out.splice(out.indexOf(a2), 1, a2 === `Added: show ${e}` ? `${e}: shown in iCalPad's own unit` : `${e}: shown in ${a2.slice(`Added: show ${e} in `.length)}`); }
+  }
   // A rename shows as one line, not as a removal and an addition.
   const rem = out.filter(s => s.startsWith('Removed: ')), add = out.filter(s => s.startsWith('Added: '));
   for (const r of rem) { const n = r.match(/^Removed: ([A-Za-z_][\w']*) = (.*)$/); if (!n) continue; const a2 = add.find(s => s.endsWith(' = ' + n[2])); if (a2) { const nn = a2.match(/^Added: ([A-Za-z_][\w']*) =/); if (nn) { out.splice(out.indexOf(r), 1); out.splice(out.indexOf(a2), 1, `Renamed ${n[1]} to ${nn[1]}`); } } }

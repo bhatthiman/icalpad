@@ -1,6 +1,10 @@
 # Progress
 
-Last updated 2026-12-21 (version 1.2.0). Written so that a new session can pick up from here.
+Last updated 2026-12-21 (version 1.2.1). Written so that a new session can pick up from here.
+
+## Version 1.2.1
+
+Fixes from the live run with the real Gemini Nano (see CHANGELOG.md and tools/on-device-eval/RESULTS.md).
 
 ## Version 1.2.0: two AI models, the basic mode, chat tables and math
 

@@ -588,7 +588,8 @@ function sourcesOf(t) {
     let p = prev.find(i => i.name === g.name), was = p && p.name;
     if (!p) { p = prev.find(i => i.value === g.value && i.unit === g.unit && !t.form.items.some(j => j.name === i.name)); was = p && p.name; }   // renamed
     const b = built.find(i => i.name === was);
-    if (!p || p.value !== g.value || p.unit !== g.unit) out[g.name] = t.edit ? 'you typed it' : Basic.describe({ items: [g] }, t.request, false)[0].source === 'read' ? 'your message' : 'assumed';
+    // Changed by this reply: from the message when it names the value (or holds it), else the model chose it.
+    if (!p || p.value !== g.value || p.unit !== g.unit) out[g.name] = t.edit ? 'you typed it' : (Basic.mentions(t.request, g) || Basic.describe({ items: [g] }, t.request, false)[0].source === 'read') ? 'your message' : 'assumed';
     else if (b && (b.value !== p.value || b.unit !== p.unit)) out[g.name] = 'your edit on the page';
     else out[g.name] = base[was] || 'unchanged';
   }

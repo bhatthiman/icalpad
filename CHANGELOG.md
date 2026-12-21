@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.1 (2026-12-21)
+
+Fixes from the first run on the live site with the real Gemini Nano.
+
+### Fixed
+- "Also find the end shear V = wL/2": the formula in the message is now used. Gemini Nano had written V as a value of 2 kN, taking the 2 from "/2".
+- A value changed by a message ("increase the load by 5 kN/m") is marked "your message" in the table, not "assumed".
+- A result shown in another unit is listed as one change ("M: shown in kip·ft").
+- More ways of writing moment units are read: N.m, Nm, kN mm, kip-in, lb-in.
+
 ## 1.2.0 (2026-12-20)
 
 ### Added
