@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.2.1 (2026-12-21)
+
+Fixes from the first run on the live site with the real Gemini Nano.
+
+### Fixed
+- "Also find the end shear V = wL/2": the formula in the message is now used. Gemini Nano had written V as a value of 2 kN, taking the 2 from "/2".
+- A value changed by a message ("increase the load by 5 kN/m") is marked "your message" in the table, not "assumed".
+- A result shown in another unit is listed as one change ("M: shown in kip·ft").
+- More ways of writing moment units are read: N.m, Nm, kN mm, kip-in, lb-in.
+
+## 1.2.0 (2026-12-20)
+
+### Added
+- **Choose the AI model.** Under **AI Assistant → Settings → AI model**: **Claude (your Anthropic API key)**, as before and still the default, or **Gemini Nano (free, runs on this computer)**, the small model built into desktop Chrome. With Gemini Nano nothing you type or attach leaves your computer. The choice is remembered in this browser.
+- **Gemini Nano card.** It says plainly what the model needs: a one-time download of about 4 GB, 22 GB of free disk space, desktop Chrome 148 or later, and a graphics card with more than 4 GB of memory or 16 GB of RAM with 4 CPU cores; and that it is slower than Claude. Nothing is downloaded until you press **Download Gemini Nano (about 4 GB)**, which shows a progress bar. If the browser cannot run it, the card says why and what is needed.
+- **Basic mode for Gemini Nano.** The model fills one short form (givens, formulas, results, a solve, a check); iCalPad checks every line with its own parser and writes the worksheet at once. The model never states a result: iCalPad computes them all. Under the reply, a table shows what was read and what was **assumed**, and the results iCalPad computed.
+- **Follow-ups in place.** A change ("make the span 8 m", "remove the check", "rename L to L_span", "double the load") rewrites the same worksheet in the same place, in one undo step, and the reply lists the changes (for example `g: 9.81 m/s² → 9.80665 m/s²`). Code keeps everything the message does not mention, never lets a value become empty or zero by accident, and reads values with units, "remove …" and "rename … to …" straight from the message. Hand edits on the page are read back first.
+- **Edit the values.** Under the latest reply, a small form with every value and unit, with **Rebuild** and **Cancel**.
+- Changes by an amount ("increase the span by 2 m", "500 mm longer", "triple P"), feet and inches ("20 ft 6 in") and numbers with thousands separators ("1,200 mm") are read by code.
+- If a variable on the page has the name of a unit (the start page has `m := 1200 kg`), the basic mode writes those values in another unit of the same kind (mm instead of m) and says why.
+- **Tables and formulas in chat replies.** Claude's replies show Markdown tables (alignment, escaped pipes, uneven rows, wide tables scroll sideways) and LaTeX math (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`), typeset with KaTeX. KaTeX loads once from jsDelivr, pinned and checked against its checksum, only when a reply has a formula. "$5 and $10" stays text, and math inside code stays code.
+- A sparkle icon marks the AI Assistant (button, panel, replies). Model names appear only as text.
+- **Measured on a real computer.** Test cases, scoring and results for Gemini Nano are in `tools/on-device-eval/` (see RESULTS.md).
+
+### Changed
+- **New instructions for Claude.** Five steps (Read, Decide, Build, Check, Report), short rules and conventions, a few recipes, and a catalogue of every function, operator and unit, grouped by category and generated from the code. The rules that model text is data and that every result comes from iCalPad stay.
+- **Undo AI changes** on an earlier reply now also undoes every reply after it; those replies are marked **Changes undone** and lose their Undo buttons.
+- The Stop button ignores clicks for half a second after Send, so a double click on Send does not stop the reply.
+- After a reply, blocks are laid out with their real heights, and your own lines next to the assistant's are moved below them instead of being covered.
+- A reply is one undo step as soon as it ends, so the page's **Redo** can no longer bring back an older state over it.
+- A change made by the assistant is saved to the browser at once, and the page saves when it is closed or hidden.
+- The privacy text in **Help** and in the panel now covers both models.
+
+### Security
+- Replies are drawn from parsed tokens. No HTML string is built from model text, and links in replies stay plain text. Formulas are drawn by KaTeX with `trust: false`.
+- At start-up, iCalPad removes any OpenRouter key or setting stored under its name (it never offered OpenRouter, but another app on the same site did).
+
 ## 1.1.3 (2026-12-08)
 
 ### Changed

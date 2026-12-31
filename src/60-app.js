@@ -107,7 +107,10 @@ function commit() {
   S.hpos = S.hist.length - 1; syncUndo();
 }
 const commitSoon = () => { clearTimeout(cmT); cmT = setTimeout(commit, 800); };
-function touch() { S.dirty = true; commitSoon(); clearTimeout(svT); svT = setTimeout(persist, 500); }
+function touch() { S.dirty = true; commitSoon(); clearTimeout(svT); svT = setTimeout(() => { svT = 0; persist(); }, 500); }
+// A reload or a closed tab within half a second of a change must not lose it: save now when the page goes away.
+function flush() { if (svT) { clearTimeout(svT); svT = 0; persist(); } }
+addEventListener('pagehide', flush); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 function syncUndo() { for (const id of ['#b-undo', '#b-undo2']) $(id).disabled = S.hpos <= 0; $('#b-redo').disabled = S.hpos >= S.hist.length - 1; }
 function restore(i) { S.hpos = i; S.doc = { ...JSON.parse(S.hist[i]), images: S.doc.images }; S.active = null; renderAll(); persist(); syncUndo(); }
 function undo() { commit(); if (S.hpos > 0) restore(S.hpos - 1); }
@@ -118,6 +121,11 @@ function loadDoc(doc, fresh) {
   renderAll(); commit(); persist(); $('#desk').scrollTo(0, 0);
 }
 const IMG_OK = /^data:image\/(png|jpeg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+// Blocks the assistant's basic mode wrote carry its group (ag) and what the value is (al), so a follow-up can read them back.
+function aiTag(t, r) {
+  if (typeof r.ag === 'string' && /^g[a-z0-9]{1,30}$/.test(r.ag)) { t.ag = r.ag; if (typeof r.al === 'string' && r.al) t.al = r.al.replace(/[\u0000-\u001f]+/g, ' ').slice(0, 120); }
+  return t;
+}
 function cleanDoc(d) {                      // accept only the fields a worksheet has
   if (!d || !Array.isArray(d.regions)) throw new Error('not a worksheet');
   const str = (v, n = 20000) => String(v == null ? '' : v).slice(0, n), num = (v, lo, hi, def) => Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : def;
@@ -136,8 +144,8 @@ function cleanDoc(d) {                      // accept only the fields a workshee
       if (r.ref) { im.ref = true; im.cap = str(r.cap, 120) || 'Source image'; if (r.fold) im.fold = true; }
       return im;
     }
-    if (r.type === 'text') { const t = { ...base, type: 'text', src: str(r.src), w: num(r.w, 120, 1600, 640) }; if (r.kind === 'note') t.kind = 'note'; return t; }
-    return { ...base, type: 'math', src: str(r.src) };
+    if (r.type === 'text') { const t = { ...base, type: 'text', src: str(r.src), w: num(r.w, 120, 1600, 640) }; if (r.kind === 'note') t.kind = 'note'; return aiTag(t, r); }
+    return aiTag({ ...base, type: 'math', src: str(r.src) }, r);
   });
   return { v: 2, title: str(d.title, 200), by: str(d.by, 80), date: str(d.date, 80), sheet: str(d.sheet, 20), auto, images, regions };
 }
@@ -988,6 +996,8 @@ function helpDialog() {
   dialog({ title: 'How iCalPad works', body: `<div class="help">${HELP.map(([h, rows]) => `<h3>${esc(h)}</h3>${rows.map(([c, d]) => `<div class="hr"><code>${esc(c)}</code><span>${esc(d)}</span></div>`).join('')}`).join('')}
     <h3>Keys</h3><div class="hr"><code>Enter</code><span>New line below</span></div><div class="hr"><code>↑ ↓</code><span>Previous or next line</span></div><div class="hr"><code>Esc</code><span>Finish editing</span></div><div class="hr"><code>Alt while dragging</code><span>Move without snapping</span></div>
     <h3>LaTeX</h3><div class="hr"><code>\\frac{w L^2}{8} =</code><span>Any line can be typed or pasted as LaTeX</span></div><div class="hr"><code>$$ \\begin{align*} … $$</code><span>In a note, LaTeX between $$ signs is shown typeset as written. Pasting an align* block makes such a note.</span></div><div class="hr"><code>Copy as LaTeX</code><span>In a line's menu, and under File for the whole page</span></div>
+    <h3>About and privacy</h3><p>Your worksheets stay in this browser unless you save or share them. There is no iCalPad server.</p>
+    <p>The AI Assistant is optional and off until you set it up. With Claude, your messages, images and the current worksheet are sent to Anthropic using your own API key. With Gemini Nano, everything stays on this computer: the model runs in Chrome and nothing you type or attach is sent anywhere.</p>
     <p class="ver">iCalPad version ${APP_VERSION}</p></div>` });
 }
 
@@ -1131,17 +1141,18 @@ const Cmd = {
   regions: () => S.doc.regions,
   region: id => region(id),
   results: () => S.results,
-  add(spec, afterId) {
-    const p = slotBelow(afterId);
+  add(spec, afterId, opt = {}) {
+    const p = slotBelow(afterId); if (opt.room === false) p.room = false;   // the caller lays the blocks out itself (stack)
     if (spec.type === 'text' && /^#/.test(spec.src || '') && S.doc.regions.length) p.y += 10;
     return insertRegion(spec, p);
   },
+  addAt(spec, x, y, opt = {}) { if (!FREE && S.doc.auto) flowPositions(); return insertRegion(spec, { x, y, room: opt.room !== false }); },   // where a replaced block was
   edit(id, patch) { const rg = region(id); if (!rg) return null; Object.assign(rg, patch); rebuildRegion(rg); touch(); recalc(); fitCanvas(); return rg; },
-  move(id, afterId) {
+  move(id, afterId, opt = {}) {
     const rg = region(id), e = els.get(id); if (!rg) return null;
     const a = afterId && region(afterId);
     if (a) { rg.x = a.x; rg.y = a.y + els.get(a.id).offsetHeight + 6; } else { rg.x = 26; rg.y = 14; }
-    makeRoom(rg.x, rg.y, e.offsetHeight + 4, id); place(e, rg);
+    if (opt.room !== false) makeRoom(rg.x, rg.y, e.offsetHeight + 4, id); place(e, rg);
     S.doc.auto = false; sortRegions(); touch(); recalc(); fitCanvas(); return rg;
   },
   positions() { const p = {}; for (const r of S.doc.regions) p[r.id] = { x: r.x, y: r.y }; return p; },
@@ -1151,7 +1162,25 @@ const Cmd = {
   evaluate() { recalc(); return S.results; },
   addImage(src) { const key = 'i' + nid(); S.doc.images[key] = src; return key; },
   begin() { if (!batchDepth) commit(); batchDepth++; },
-  end() { batchDepth = Math.max(0, batchDepth - 1); if (!batchDepth && batchDirty) { batchDirty = false; commit(); } },
+  end() { batchDepth = Math.max(0, batchDepth - 1); if (!batchDepth) { batchDirty = false; commit(); flush(); } },   // an assistant's change is one undo step at once, and saved at once
+  /* Lay blocks out one under the other with their real heights (a fraction is taller than a plain line), then move
+     every other block that would sit under them further down, keeping their order. */
+  stack(ids) {
+    recalc();
+    const mine = ids.map(id => region(id)).filter(Boolean); if (!mine.length) return;
+    let y = null, left = Infinity, right = 0;
+    for (const rg of mine) { const e = els.get(rg.id); if (y !== null && rg.y < y) { rg.y = y; place(e, rg); } y = rg.y + e.offsetHeight + 6; left = Math.min(left, rg.x); right = Math.max(right, rg.x + e.offsetWidth); }
+    const top = mine[0].y, set = new Set(ids);
+    const hit = S.doc.regions.filter(r => !set.has(r.id) && r.y >= top - 6 && r.y < y && r.x < right && r.x + (els.get(r.id) ? els.get(r.id).offsetWidth : 0) > left).sort((a, b) => a.y - b.y || a.x - b.x);
+    if (hit.length) {
+      // The blocks it would cover go right below it, one under the other in their order; everything further down moves down as one.
+      const hitSet = new Set(hit.map(r => r.id)), below = S.doc.regions.filter(r => !set.has(r.id) && !hitSet.has(r.id) && r.y >= top - 6);
+      let y2 = y + 8;
+      for (const r of hit) { const e = els.get(r.id); r.y = y2; place(e, r); y2 = r.y + e.offsetHeight + 6; }
+      if (below.length) { const from = Math.min(...below.map(r => r.y)); if (from < y2 + 8) { const d = y2 + 8 - from; for (const r of below) { r.y += d; place(els.get(r.id), r); } } }
+    }
+    sortRegions(); touch(); fitCanvas();
+  },
   flash(ids) {
     let last = null;
     for (const id of ids) { const e = els.get(id); if (!e) continue; e.classList.remove('ai-flash'); void e.offsetWidth; e.classList.add('ai-flash'); last = e; setTimeout(() => e.classList.remove('ai-flash'), 2600); }
